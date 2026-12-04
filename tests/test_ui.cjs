@@ -54,6 +54,35 @@ async function test(name,fn){await fn();passed++;console.log('PASS',name);}
   await test('empty library explains local import and invented demo',async()=>{await waitFor(()=>$('library-select').disabled);assert.equal($('library-select').disabled,true);assert.equal($('welcome').hidden,false);assert.match($('welcome').textContent,/invented conversations/);});
   await test('demo creates a library with a token-protected mutation',async()=>{$('demo-open').click();await waitFor(()=>doc.querySelector('.session-item'));assert.equal($('library-select').value,'lib1');assert.equal(calls.find(c=>c.path==='/api/demo').headers['X-Agent-Library-Token'],'synthetic-token');});
   await test('reader displays roles, historical workspace, Markdown and safe mathematics',async()=>{doc.querySelector('.session-item').click();await waitFor(()=>doc.querySelector('.message.assistant .katex'));assert.match($('conversation-project').textContent,/\/example\/research/);assert.equal(doc.querySelector('.message.user .message-role').textContent,'You');assert.equal(doc.querySelector('.message.assistant .message-role').textContent,'AI');assert.ok(doc.querySelector('.message.assistant h1'));assert.ok(doc.querySelector('.message.assistant table'));assert.ok(doc.querySelector('.message.assistant .md-code-toolbar'));assert.equal(w.executed,undefined);assert.equal(doc.querySelector('.message.assistant script'),null);});
+  await test('switching compact views preserves the selected row, rendered conversation and reading position',async()=>{
+    assert.equal($('pane-switch').hidden,false);
+    assert.equal(doc.body.dataset.pane,'reader');
+    const message=$('messages').firstElementChild;
+    const selected=doc.querySelector('.session-item[aria-current="true"]');
+    const requestCount=calls.length;
+    $('message-scroll').scrollTop=125;
+    $('list-view').click();
+    assert.equal(doc.body.dataset.pane,'list');
+    assert.equal($('list-view').getAttribute('aria-pressed'),'true');
+    assert.equal(doc.querySelector('.session-item.active'),selected);
+    $('reader-view').click();
+    assert.equal($('reader-view').getAttribute('aria-pressed'),'true');
+    assert.equal($('messages').firstElementChild,message);
+    assert.equal($('message-scroll').scrollTop,125);
+    assert.equal(calls.length,requestCount);
+  });
+  await test('search shortcut reveals the list and respects open dialogs',async()=>{
+    function shortcut(){doc.dispatchEvent(new w.KeyboardEvent('keydown',{key:'k',metaKey:true,bubbles:true,cancelable:true}));}
+    shortcut();
+    assert.equal(doc.body.dataset.pane,'list');
+    assert.equal(doc.activeElement,$('search'));
+    $('reader-view').click();
+    $('import-open').click();
+    shortcut();
+    assert.equal(doc.body.dataset.pane,'reader');
+    assert.equal($('import-dialog').open,true);
+    $('import-dialog').close();
+  });
   await test('task attachments stay separate, closed and unloaded until expanded',async()=>{assert.equal($('session-attachments').open,false);assert.equal($('session-attachments-label').textContent,'Task attachments (1)');assert.equal($('session-attachment-gallery').querySelectorAll('img').length,0);assert.equal($('session-evidence').hidden,true);assert.equal($('conversation-project').title,'/example/research\n/example/references');assert.match($('session-missing-media').textContent,/no preserved bytes/);assert.equal($('messages').children.length,4);});
   await test('task image expansion and loading preserve the message position and turn count',async()=>{await new Promise(resolve=>w.requestAnimationFrame(resolve));const count=calls.filter(c=>c.path==='/api/messages').length;$('message-scroll').scrollTop=237;$('session-attachments').open=true;$('session-attachments').dispatchEvent(new w.Event('toggle'));await waitFor(()=>$('session-attachment-gallery').querySelector('img'));const image=$('session-attachment-gallery').querySelector('img');assert.equal(image.loading,'lazy');assert.equal(image.getAttribute('src'),'/api/media/task-image?library_id=lib1');image.dispatchEvent(new w.Event('load'));await new Promise(resolve=>w.requestAnimationFrame(resolve));assert.equal($('message-scroll').scrollTop,237);assert.equal(calls.filter(c=>c.path==='/api/messages').length,count);assert.equal($('messages').children.length,4);assert.equal($('session-attachment-gallery').querySelectorAll('img').length,1);$('session-attachment-gallery').querySelector('button').click();assert.equal($('image-dialog').open,true);assert.equal($('full-image').alt,'A fictional task figure');$('image-dialog').close();});
   await test('bound and missing image rows display without raw machine placeholders',async()=>{assert.ok(doc.querySelector('[data-message-id=m42] .message-gallery img'));assert.doesNotMatch(doc.querySelector('[data-message-id=m42]').textContent,/preserved binary|"type"|technical/i);assert.match(doc.querySelector('[data-message-id=m43] .message-media-missing').textContent,/Original image not preserved/);assert.doesNotMatch(doc.querySelector('[data-message-id=m43]').textContent,/historical-reference|"source"/);assert.equal($('messages').children.length,4);});
