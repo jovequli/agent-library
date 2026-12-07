@@ -28,7 +28,7 @@ class DistributionChecks(unittest.TestCase):
         self.files = {}
         for name in distribution.CORE:
             self.files["agent_library/" + name] = (ROOT / "src/agent_library" / name).read_bytes()
-        for name in ("index.html", "app.js", "i18n.js", "markdown.js", "style.css"):
+        for name in ("index.html", "app.js", "i18n.js", "markdown.js", "style.css", "theme.js"):
             self.files["agent_library/web/" + name] = (ROOT / "src/agent_library/web" / name).read_bytes()
         vendor = ROOT / "src/agent_library/web/vendor"
         manifests = ["VERSIONS.json", "katex.VERSION.json", "LICENSES.json"]

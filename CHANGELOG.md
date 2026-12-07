@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.1 — appearance refresh (2026-12-07)
+
+- Refreshed reader with compact list/reader navigation for narrow windows that
+  keeps the selected conversation and reading position.
+- Translucent toolbar, sidebar and dialog materials, with solid surfaces when
+  reduced transparency or increased contrast is requested.
+- New neutral palette: cool-tinted neutrals, black or white primary actions and
+  a single blue accent for links, focus and selection. Text meets WCAG AA
+  contrast in both themes.
+- Appearance setting: Auto (follows the system, including live changes), Light
+  or Dark. The choice is remembered and applied before the page is first drawn.
+- Updated Chinese and English README screenshots, including dark mode.
+
 ## 0.1.0 — public preview (2026-11-16)
 
 - Provider-neutral, independent conversation libraries with a bilingual offline reader.

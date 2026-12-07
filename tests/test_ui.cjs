@@ -12,6 +12,7 @@ w.HTMLElement.prototype.scrollIntoView=function(){this._located=true;};
 w.HTMLDialogElement.prototype.showModal=function(){this.setAttribute('open','');};
 w.HTMLDialogElement.prototype.close=function(){this.removeAttribute('open');this.dispatchEvent(new w.Event('close'));};
 w.localStorage.setItem('agent-library.language','en');
+w.localStorage.setItem('agent-library.theme','dark');
 let libraries=[],calls=[],notes={goal:'Read the sample',constraints:'Keep source references',decisions:'',completed:'',pending:'Review',files:'examples/source.json'};
 const session={id:'s1',provider:'claude_code',title:'Synthetic field notebook',project:'/example/research',kind:'main',created_at:'2026-01-01T09:00:00Z',updated_at:'2026-01-02T09:00:00Z'};
 const sampleMessages=[{id:'m40',ordinal:40,role:'user',kind:'text',text:'Please explain **the result**.',created_at:'2026-01-01T09:00:00Z',source_path:'projects/sample.jsonl',source_line:1,media:[]},{id:'m41',ordinal:41,role:'assistant',kind:'text',text:'# A result\n\nThe value is $x^2$.\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n```python\nprint(42)\n```\n\n<script>window.executed=true</script>',created_at:'2026-01-01T09:01:00Z',source_path:'projects/sample.jsonl',source_line:2,media:[]}];
@@ -43,15 +44,54 @@ w.fetch=async(raw,options={})=>{
   if(u.pathname==='/api/jobs/restore1')return reply({status:'complete',progress:100,result:{id:'lib2',name:'Restored sample'}});
   throw new Error('Unexpected API request '+u.pathname);
 };
-for(const file of ['vendor/markdown-it.min.js','vendor/purify.min.js','vendor/highlight.min.js','vendor/katex.min.js','i18n.js','markdown.js','app.js'])w.eval(fs.readFileSync(path.join(web,file),'utf8'));
+// jsdom has no matchMedia; this stands in for the OS appearance query (MediaQueryList shape).
+function systemAppearance(window,dark){const listeners=new Set();return {media:'(prefers-color-scheme: dark)',matches:dark,onchange:null,addEventListener(type,fn){if(type==='change')listeners.add(fn);},removeEventListener(type,fn){listeners.delete(fn);},set(value){this.matches=value;for(const fn of listeners)fn(new window.Event('change'));}};}
+const systemTheme=systemAppearance(w,false);
+w.matchMedia=query=>{assert.equal(query,'(prefers-color-scheme: dark)');return systemTheme;};
+for(const file of ['theme.js','vendor/markdown-it.min.js','vendor/purify.min.js','vendor/highlight.min.js','vendor/katex.min.js','i18n.js','markdown.js','app.js'])w.eval(fs.readFileSync(path.join(web,file),'utf8'));
 function waitFor(predicate,description='interface update'){return new Promise((resolve,reject)=>{let attempts=0;function check(){if(predicate())return resolve();if(++attempts>180)return reject(new Error('Timed out: '+description));setTimeout(check,10);}check();});}
 function change(id,value){$(id).value=value;$(id).dispatchEvent(new w.Event('change',{bubbles:true}));}
 function input(id,value){$(id).value=value;$(id).dispatchEvent(new w.Event('input',{bubbles:true}));}
 function submit(id){const form=$(id),button=form.querySelector('button[type=submit]');form.dispatchEvent(new w.SubmitEvent('submit',{bubbles:true,cancelable:true,submitter:button}));}
+// Runs theme.js alone in a fresh page, as the browser does in <head> before first paint.
+function bootTheme(saved,systemDark){const boot=new JSDOM('<!doctype html><html><head></head><body></body></html>',{url:'http://127.0.0.1:8770/',runScripts:'outside-only'});if(saved!==null)boot.window.localStorage.setItem('agent-library.theme',saved);boot.window.matchMedia=()=>systemAppearance(boot.window,systemDark);boot.window.eval(fs.readFileSync(path.join(web,'theme.js'),'utf8'));const result={theme:boot.window.document.documentElement.dataset.theme,preference:boot.window.LibraryTheme.preference()};boot.window.close();return result;}
 let passed=0;
 async function test(name,fn){await fn();passed++;console.log('PASS',name);}
 (async()=>{
   await test('empty library explains local import and invented demo',async()=>{await waitFor(()=>$('library-select').disabled);assert.equal($('library-select').disabled,true);assert.equal($('welcome').hidden,false);assert.match($('welcome').textContent,/invented conversations/);});
+  await test('appearance follows the system until a manual light or dark choice is saved',async()=>{
+    const root=doc.documentElement;
+    assert.equal(root.dataset.theme,'dark');
+    assert.equal($('theme-select').value,'dark');
+    change('theme-select','auto');
+    assert.equal(root.dataset.theme,'light');
+    assert.equal(w.localStorage.getItem('agent-library.theme'),null);
+    systemTheme.set(true);
+    assert.equal(root.dataset.theme,'dark');
+    change('theme-select','light');
+    assert.equal(root.dataset.theme,'light');
+    assert.equal(w.localStorage.getItem('agent-library.theme'),'light');
+    systemTheme.set(false);systemTheme.set(true);
+    assert.equal(root.dataset.theme,'light');
+    change('theme-select','dark');
+    assert.equal(root.dataset.theme,'dark');
+    change('language-select','zh-CN');
+    assert.equal($('theme-select').selectedOptions[0].textContent,'深色');
+    assert.equal($('theme-select').getAttribute('aria-label'),'外观');
+    change('language-select','en');
+    assert.equal($('theme-select').selectedOptions[0].textContent,'Dark');
+    change('theme-select','auto');
+    assert.equal(root.dataset.theme,'dark');
+    assert.equal(w.localStorage.getItem('agent-library.theme'),null);
+    systemTheme.set(false);
+    assert.equal(root.dataset.theme,'light');
+  });
+  await test('saved appearance applies as soon as the theme script runs and unknown values fall back to the system',async()=>{
+    assert.deepEqual(bootTheme('dark',false),{theme:'dark',preference:'dark'});
+    assert.deepEqual(bootTheme('light',true),{theme:'light',preference:'light'});
+    assert.deepEqual(bootTheme('sepia',true),{theme:'dark',preference:'auto'});
+    assert.deepEqual(bootTheme(null,false),{theme:'light',preference:'auto'});
+  });
   await test('demo creates a library with a token-protected mutation',async()=>{$('demo-open').click();await waitFor(()=>doc.querySelector('.session-item'));assert.equal($('library-select').value,'lib1');assert.equal(calls.find(c=>c.path==='/api/demo').headers['X-Agent-Library-Token'],'synthetic-token');});
   await test('reader displays roles, historical workspace, Markdown and safe mathematics',async()=>{doc.querySelector('.session-item').click();await waitFor(()=>doc.querySelector('.message.assistant .katex'));assert.match($('conversation-project').textContent,/\/example\/research/);assert.equal(doc.querySelector('.message.user .message-role').textContent,'You');assert.equal(doc.querySelector('.message.assistant .message-role').textContent,'AI');assert.ok(doc.querySelector('.message.assistant h1'));assert.ok(doc.querySelector('.message.assistant table'));assert.ok(doc.querySelector('.message.assistant .md-code-toolbar'));assert.equal(w.executed,undefined);assert.equal(doc.querySelector('.message.assistant script'),null);});
   await test('switching compact views preserves the selected row, rendered conversation and reading position',async()=>{

@@ -30,7 +30,7 @@ MAX_TOTAL_BYTES = 200 * 1024**2
 LICENSE_EXPRESSION = "MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1"
 README_FILES = ("README.md", "README.en.md", "README.zh-CN.md")
 README_SCREENSHOTS = tuple("docs/screenshots/" + view + "-" + language + ".jpg"
-                          for language in ("zh-CN", "en") for view in ("library", "handoff", "import"))
+                          for language in ("zh-CN", "en") for view in ("library", "handoff", "import", "dark-mode"))
 
 
 def validate_readme_images(files):
@@ -89,7 +89,7 @@ def inspect_distribution(path):
             raise ValueError(failure)
     prefix = "agent_library/" if kind == "wheel" else "src/agent_library/"
     required = {prefix + item for item in CORE}
-    required.update(prefix + "web/" + item for item in ("index.html", "app.js", "i18n.js", "markdown.js", "style.css"))
+    required.update(prefix + "web/" + item for item in ("index.html", "app.js", "i18n.js", "markdown.js", "style.css", "theme.js"))
     vendor = prefix + "web/vendor/"
     required.update(vendor + item for item in VENDOR_LICENSES)
     required.update({vendor + "VERSIONS.json", vendor + "katex.VERSION.json", vendor + "LICENSES.json"})

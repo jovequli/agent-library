@@ -27,7 +27,7 @@ FORBIDDEN_SUFFIXES = {'.sqlite', '.sqlite3', '.db', '.zip', '.part', '.log', '.p
                       '.jsonl', '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore'}
 CREDENTIAL_NAMES = {'.env', '.npmrc', '.pypirc', '.credentials.json', 'credentials.json',
                     'auth.json', 'tokens.json', 'token.json', 'session_tokens.json'}
-WEB_FILES = {'index.html', 'app.js', 'i18n.js', 'markdown.js', 'style.css'}
+WEB_FILES = {'index.html', 'app.js', 'i18n.js', 'markdown.js', 'style.css', 'theme.js'}
 VENDOR_METADATA = {'VERSIONS.json', 'katex.VERSION.json', 'LICENSES.json'}
 VENDOR_LICENSES = {'markdown-it.LICENSE', 'dompurify.LICENSE', 'dompurify.LICENSE-MPL',
                    'highlight.LICENSE', 'katex.LICENSE', 'mdurl.LICENSE', 'uc.micro.LICENSE',
@@ -39,12 +39,14 @@ EGG_METADATA = {'PKG-INFO', 'SOURCES.txt', 'dependency_links.txt', 'entry_points
 # Approved fictional screenshot, reviewed independently of the user's library.
 APPROVED_MEDIA = {
     'docs/preview-zh-CN.jpg': 'd924323ec4c12d918fb8b5f6df1678532751cf97c46c8bbf526298dfe1187cc2',
-    'docs/screenshots/handoff-en.jpg': '1376e90a78d7da36d357afcd9c1f8dacef047ed2826a5c4f8f62b9ce3fb0ed71',
-    'docs/screenshots/handoff-zh-CN.jpg': '834eed3274d9a8a5e626b3286c088f388f40e8303a2e9073f72fff756cd7e278',
-    'docs/screenshots/import-en.jpg': '84719bea365535de7cf7e0b41315ad4400321f3ab0a7cc752cc90ceb6f3678b9',
-    'docs/screenshots/import-zh-CN.jpg': '60fa23c77a92f025d20ef0514ede577dd855e54dd50b288fb3e7cff89c463ff5',
-    'docs/screenshots/library-en.jpg': 'a376e3a2b2adf297453237cdb4034a10102c17fb4dffb618b1cdaadf849affab',
-    'docs/screenshots/library-zh-CN.jpg': '0ca2b00a1ac081c25f5b27b3bef2b0d68de452c23b471de3ecfd9b8fb3c46072',
+    'docs/screenshots/dark-mode-en.jpg': '4409e36dcfe48d34002ea779a4518ef4f876ee86e48b303362e5884106bbccff',
+    'docs/screenshots/dark-mode-zh-CN.jpg': '2b72ea7e32b869c50be857451369f88a909ba22bedccdaa5c41f72a04e2447e7',
+    'docs/screenshots/handoff-en.jpg': '2b6e7e5d097fb5d0a3c4cbe68a2418cf01bcc9c7624e4dfddcdfb0ee01e792d8',
+    'docs/screenshots/handoff-zh-CN.jpg': 'b9157e56ca2b880f028aa94335c2258ae42ba3b6fbe9ef257172c2f8f2243296',
+    'docs/screenshots/import-en.jpg': 'b6e0701208b08964b9ca3736d6456157d20f0590a901bc88a72c56b5f0d348a6',
+    'docs/screenshots/import-zh-CN.jpg': '37233c69b95a9418b6adcd2e3603288fa80bac08eeccd900de6b561f5f16d375',
+    'docs/screenshots/library-en.jpg': '7fac9ebd09304381364efde9e16b1e2b0fc39ed1fd64ac60b705ff703870f749',
+    'docs/screenshots/library-zh-CN.jpg': '62391b64df11943e89f22055a9171c5fcef10a7a926a3ed4a6efa15dcbfad3e4',
 }
 PERSONAL_PATH = re.compile(rb'/(?:Users|home)/[^/\s\"\'<>]+(?:/|(?=[\s\"\'<>]|$))|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s\"\'<>]+(?:\\{1,2}|(?=[\s\"\'<>]|$))')
 SENSITIVE_MARKERS = (

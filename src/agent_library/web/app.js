@@ -533,6 +533,7 @@
     $('handoff-open').addEventListener('click',openHandoff);$('handoff-target').addEventListener('change',changeHandoffTarget);$('save-notes').addEventListener('click',()=>saveNotes());$('copy-handoff').addEventListener('click',copyHandoff);$('download-handoff').addEventListener('click',downloadHandoff);
     for(const key of noteKeys)$('note-'+key).addEventListener('input',()=>{state.notesDirty=true;$('handoff-save-status').textContent=t('notesUnsaved');});
     $('language-select').addEventListener('change',()=>{I.setLanguage($('language-select').value);applyLanguage();});
+    $('theme-select').addEventListener('change',()=>window.LibraryTheme.set($('theme-select').value));
     $('job-close').addEventListener('click',()=>{$('job-panel').hidden=true;});
     for(const button of document.querySelectorAll('[data-close]'))button.addEventListener('click',()=>closeDialog(button.dataset.close));
     for(const dialog of document.querySelectorAll('dialog'))dialog.addEventListener('click',event=>{if(event.target!==dialog)return;const rect=dialog.getBoundingClientRect();if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)dialog.close();});
@@ -548,7 +549,7 @@
     window.addEventListener('resize',()=>{$('preview-card').hidden=true;});
   }
   async function init(){
-    I.apply();$('language-select').value=I.language;bindEvents();
+    I.apply();$('language-select').value=I.language;$('theme-select').value=window.LibraryTheme.preference();bindEvents();
     try{await refreshState();showPane(state.libraryId ? 'list' : 'reader');await loadSessions();}catch(error){toast(t('loadFailed')+' '+errorText(error),true);}
   }
   init();

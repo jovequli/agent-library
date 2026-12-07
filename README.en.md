@@ -62,6 +62,10 @@ Read headings, tables, code, inline and display mathematics. Your messages align
 Tools, thinking and system records are optional. Preserved images are viewable, task attachments remain separate,
 and missing content stays clearly marked.
 
+Use the appearance menu in the top bar to choose **Auto** (follows your system), **Light** or **Dark**. The choice is remembered.
+
+![English dark mode: appearance set to Dark, with the sidebar and reader on dark frosted-glass surfaces](docs/screenshots/dark-mode-en.jpg)
+
 ### 3. Continue with another AI
 
 Choose **Continue with another AI**, review the goal, constraints, decisions, completed work and next steps,
