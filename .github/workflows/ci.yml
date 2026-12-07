@@ -45,6 +45,6 @@ jobs:
       - run: python scripts/check_release.py
       - run: python scripts/verify_vendor.py
       - run: python -c "from pathlib import Path; Path('dist').mkdir(exist_ok=True); import setuptools.build_meta as b; b.build_sdist('dist')"
-      - run: python scripts/check_distribution.py dist/agent_history_library-0.1.0.tar.gz
-      - run: python -m pip wheel --no-deps --wheel-dir dist dist/agent_history_library-0.1.0.tar.gz
-      - run: python scripts/check_distribution.py dist/agent_history_library-0.1.0-py3-none-any.whl
+      - run: python scripts/check_distribution.py dist/agent_history_library-*.tar.gz
+      - run: python -m pip wheel --no-deps --wheel-dir dist dist/agent_history_library-*.tar.gz
+      - run: python scripts/check_distribution.py dist/agent_history_library-*-py3-none-any.whl
