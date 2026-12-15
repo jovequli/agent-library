@@ -230,7 +230,8 @@ class ReaderTests(unittest.TestCase):
         with mock.patch.object(reader, 'PACKAGE_PARENT', Path('/demo/moved app/src')):
             third = reader.export_copy(self.store, self.lib, self.sid)
         self.assertNotIn(third, (first, second))
-        self.assertIn("PYTHONPATH='/demo/moved app/src'", (third / 'agent-library-read').read_text(encoding='utf-8'))
+        # The wrapper writes the platform's own path form (backslashes on Windows).
+        self.assertIn('PYTHONPATH=' + shlex.quote(str(Path('/demo/moved app/src'))), (third / 'agent-library-read').read_text(encoding='utf-8'))
         with mock.patch.object(reader, '__version__', '0.0.0-fictional'):
             fourth = reader.export_copy(self.store, self.lib, self.sid)
         self.assertNotIn(fourth, (first, second, third))

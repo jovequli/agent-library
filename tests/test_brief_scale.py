@@ -54,7 +54,9 @@ def long_session_rows(records):
 
 class LongSessionTests(unittest.TestCase):
     RECORDS = 15_000
-    SECONDS = 3.0
+    # 3 s → 8 s: GitHub's shared macOS and Windows runners took 3.6–3.9 s where a desktop Mac takes about 1.6 s.
+    # 8 s still catches a real slowdown (a quadratic step takes minutes at this size).
+    SECONDS = 8.0
 
     @classmethod
     def setUpClass(cls):

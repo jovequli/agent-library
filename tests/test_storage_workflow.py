@@ -106,6 +106,20 @@ class StorageWorkflowTests(unittest.TestCase):
         self.assertEqual(path.read_bytes(), before)
         self.assertEqual(self.store.generation(self.library_id), generation)
 
+    def test_damaged_database_is_closed_when_open_fails(self):
+        # Windows keeps an open file locked: a failed open must not leave the damaged database open.
+        generation = self.store.generation(self.library_id)
+        path = generation / 'archive.sqlite3'
+        with protect.unlocked(generation, path):
+            path.write_bytes(b'not a database')
+        opened, readonly = [], schema.readonly
+        with patch.object(schema, 'readonly', lambda target: opened.append(readonly(target)) or opened[-1]):
+            with self.assertRaises(sqlite3.DatabaseError):
+                self.store.connect(self.library_id)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(sqlite3.ProgrammingError):  # closed
+            opened[0].execute('SELECT 1')
+
     def test_explicit_json_file_detected_without_filename_assumptions(self):
         original = self.source() / 'conversations.json'
         renamed = original.with_name('renamed-export.json')

@@ -313,10 +313,12 @@ def home_as_tilde(text: str) -> str:
     """Mode B: the owner's home folder shown as ``~`` everywhere outside code: the paths stay useful and the user name
     stays private. Code blocks and inline code (commands and scripts) stay exact, since a ``~`` inside quotes would
     not expand."""
-    home = str(Path.home())
-    if len(Path(home).parts) < 2 or home not in text:
+    home = Path.home()
+    # Windows tools write the home folder with backslashes or forward slashes; both forms are hidden.
+    forms = [form for form in dict.fromkeys((str(home), home.as_posix())) if form in text]
+    if len(home.parts) < 2 or not forms:
         return text
-    pattern = re.compile(r"(?<![\w.~/\\-])" + re.escape(home) + r"(?![\w-]|\.\w)")
+    pattern = re.compile(r"(?<![\w.~/\\-])(?:" + "|".join(map(re.escape, forms)) + r")(?![\w-]|\.\w)")
     lines, fence = text.split("\n"), None
     for number, line in enumerate(lines):
         if fence:

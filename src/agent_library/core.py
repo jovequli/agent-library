@@ -178,7 +178,12 @@ class LibraryStore:
     def connect(self, library_id: str) -> sqlite3.Connection:
         path = self.generation(library_id) / "archive.sqlite3"
         db = schema.readonly(path)
-        if db.execute("PRAGMA user_version").fetchone()[0] != schema.VERSION:
+        try:
+            version = db.execute("PRAGMA user_version").fetchone()[0]
+        except BaseException:
+            db.close()  # a damaged file must not stay open (Windows would keep it locked)
+            raise
+        if version != schema.VERSION:
             db.close()
             raise ValueError("Unsupported schema; upgrade Agent Library before opening this library.")
         return db

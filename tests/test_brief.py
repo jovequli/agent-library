@@ -105,6 +105,16 @@ class FixtureBriefTests(unittest.TestCase):
             self.assertEqual(brief.home_as_tilde('it is in /demo/owner-home.'), 'it is in ~.')
             self.assertEqual(brief.home_as_tilde('see /demo/owner-home.bak'), 'see /demo/owner-home.bak')
 
+    def test_windows_home_in_both_slash_forms_becomes_tilde(self):
+        # Windows tools write the home folder with backslashes or forward slashes; both hide the user name.
+        # (A fictional home outside Users, so the release checker's personal-path rule stays strict.)
+        from pathlib import PureWindowsPath
+        with mock.patch.object(Path, 'home', return_value=PureWindowsPath('D:/Profiles/demo-owner')):
+            self.assertEqual(brief.home_as_tilde('in D:\\Profiles\\demo-owner\\proj and D:/Profiles/demo-owner/proj.'),
+                             'in ~\\proj and ~/proj.')
+            self.assertEqual(brief.home_as_tilde('see D:/Profiles/demo-owner.bak'), 'see D:/Profiles/demo-owner.bak')
+            self.assertEqual(brief.home_as_tilde('`dir D:/Profiles/demo-owner/proj`'), '`dir D:/Profiles/demo-owner/proj`')
+
     def test_open_items_ignore_waiting_words(self):
         for text in ('期待', '等待结果', '接待客人', 'The file is next to the file.'):
             self.assertIsNone(brief._OPEN.search(text), text)
