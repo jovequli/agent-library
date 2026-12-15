@@ -1,6 +1,6 @@
 # Local verification and release checklist
 
-This document records v0.1 release verification using synthetic data and
+This document records v0.2 release verification using synthetic data and
 temporary data homes. No real user archive is required for these checks.
 
 ## Environments
@@ -31,12 +31,14 @@ Actual results for each published revision are available in
 - The installed HTTP application served its reader, API state, a packaged font,
   and a packaged third-party license successfully from loopback. That test
   server was stopped after verification.
-- The local release regression set contains 102 Python tests, plus 58 JavaScript
-  tests: 16 Markdown, 20 mathematics, and 22 interface workflow checks. Fixtures
+- The local release regression set contains 601 Python tests, plus 91 JavaScript
+  tests: 16 Markdown, 20 mathematics, and 55 interface workflow checks. Fixtures
   are synthetic. These suites include importer variants, standalone JSON input,
   library isolation, incremental updates, storage/backup workflows, handoff
-  round trips, real HTTP boundaries, lossless legacy migration and separate task galleries. All 160 checks passed locally without
-  warnings. Rerun the set after source changes.
+  round trips, real HTTP boundaries, lossless legacy migration and separate task galleries. In the regular
+  run 599 Python tests and all 91 JavaScript tests passed locally without warnings; the other 2 Python
+  tests are the 150,000-record scale tests, which run only with `AGENT_LIBRARY_SCALE_TESTS=1` and also
+  passed when enabled. Rerun the set after source changes.
 - Actual browser QA using only the fictional demo verified opening at the
   latest message, stable upward history scrolling, preview without moving the
   conversation, explicit message navigation, saved handoff notes, and backup/
@@ -75,11 +77,11 @@ an equivalent outside-project directory on Windows.
 python -m pip install 'setuptools>=77'
 python -c "from pathlib import Path; Path('/tmp/agent-library-dist').mkdir(exist_ok=True)"
 python -c "import setuptools.build_meta as b; b.build_sdist('/tmp/agent-library-dist')"
-python scripts/check_distribution.py /tmp/agent-library-dist/agent_history_library-0.1.1.tar.gz
-python scripts/check_release.py /tmp/agent-library-dist/agent_history_library-0.1.1.tar.gz
-python -m pip wheel --no-deps --wheel-dir /tmp/agent-library-dist /tmp/agent-library-dist/agent_history_library-0.1.1.tar.gz
-python scripts/check_distribution.py /tmp/agent-library-dist/agent_history_library-0.1.1-py3-none-any.whl
-python scripts/check_release.py /tmp/agent-library-dist/agent_history_library-0.1.1-py3-none-any.whl
+python scripts/check_distribution.py /tmp/agent-library-dist/agent_history_library-0.2.0.tar.gz
+python scripts/check_release.py /tmp/agent-library-dist/agent_history_library-0.2.0.tar.gz
+python -m pip wheel --no-deps --wheel-dir /tmp/agent-library-dist /tmp/agent-library-dist/agent_history_library-0.2.0.tar.gz
+python scripts/check_distribution.py /tmp/agent-library-dist/agent_history_library-0.2.0-py3-none-any.whl
+python scripts/check_release.py /tmp/agent-library-dist/agent_history_library-0.2.0-py3-none-any.whl
 ```
 
 `check_distribution.py` uses only the standard library. It checks the actual

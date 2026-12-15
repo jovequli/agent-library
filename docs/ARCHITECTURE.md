@@ -42,8 +42,14 @@ Imports are additive rather than a mirror of source deletions.
 Only after database validation, source receipt creation and media indexing does
 an atomic `CURRENT` pointer activate the complete result. A failed import leaves
 the previous generation readable. Writes to one library use an OS-backed SQLite
-lock; readers use immutable snapshots. Historical generations are retained in
-v0.1, so repeated updates require additional disk space. Backups include only the
+lock; readers use immutable snapshots. Each library keeps two generations: the
+active one and the one before it (for `rollback`); publishing a new generation
+deletes older ones. An update starts from a copy of the active generation: files
+under `sources/` and `media/`, which never change once written, are hard links to
+the same files (a locked file is unlocked only while the link is made), and the
+database and all other files are copied. Where a hard link cannot be made, for
+example on a file system without hard links, that file is copied instead and
+needs its own disk space. Backups include only the
 active generation, preserving all source snapshots referenced by that generation.
 
 ## Reading and search

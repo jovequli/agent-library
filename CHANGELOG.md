@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 — handoff briefs and more agent sources (2026-12-15)
 
 - Codex session import: read-only, incremental re-import of new or changed
   sessions, and subagent threads.
@@ -28,6 +28,8 @@
   Simplified Chinese.
 - Anthropic and Google products (Claude, Claude Code, Gemini, Gemini CLI, Antigravity) are shown with
   neutral lettermarks instead of their logos; those logo files are no longer shipped. README screenshots updated.
+- Windows: a damaged library database is closed after a failed open (Windows kept it locked); web-chat
+  briefs hide the home folder in both slash forms.
 
 ## 0.1.1 — appearance refresh (2026-12-07)
 

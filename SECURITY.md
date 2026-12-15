@@ -3,7 +3,7 @@
 Agent Library is a single-user, local application. The server binds to loopback
 and checks request origin/host. Mutating API calls require a per-process token.
 It is not a public hosting or shared-account service; public network deployment
-is outside the supported v0.1 configuration.
+is outside the supported v0.2 configuration.
 
 ## Local data
 

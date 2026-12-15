@@ -12,7 +12,7 @@ to another AI to continue the work.
 
 Every screenshot uses fictional demonstration data, with no real conversations, private files or personal configuration.
 
-**v0.1 public preview.** Daily use requires no account, API key or external LLM.
+**v0.2 public preview.** Daily use requires no account, API key or external LLM.
 This is an independent project, not affiliated with or endorsed by Anthropic, OpenAI or any other model provider.
 Product names describe compatible sources and handoff destinations only. Provider logos are trademarks of their owners
 and are used only to identify where records come from. Some providers are shown with neutral lettermarks instead of
