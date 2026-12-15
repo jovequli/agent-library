@@ -2,21 +2,27 @@
 
 A backup is private user data, not a source-code release archive. Only the active
 immutable generation, handoff annotations, and library metadata are included.
+
+Automatic backups (``auto_backup``) are off unless the settings turn them on; they go only to the
+configured locations, each into a folder of its own per library, and never make the caller fail.
 """
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
+import re
 import shutil
 import sqlite3
 import stat
 import tempfile
 import uuid
 import zipfile
+
+from . import integrity
 
 FORMAT = "agent-library-backup"
 VERSION = 1
@@ -25,6 +31,19 @@ MAX_BYTES = 100 * 1024**3
 MAX_SINGLE_FILE = 16 * 1024**3
 MAX_MANIFEST = 32 * 1024**2
 CHUNK = 1024 * 1024
+AUTO_STAMP = "%Y%m%d-%H%M%S"  # automatic backups are <stamp>.zip, in UTC
+AUTO_NAME = re.compile(r"\d{8}-\d{6}\.zip")
+FOLDER_CHARS = 60  # characters of the library name in its backup folder's name
+_UNSAFE_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f\x7f]')  # not allowed in exFAT or NTFS names
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *("COM" + str(i) for i in range(1, 10)), *("LPT" + str(i) for i in range(1, 10))}
+SKIPPED = {  # why an automatic backup skipped a location
+    "integrity": "The library's files do not match their integrity record, so no backup was made",
+    "missing": "The backup location does not exist (is the drive connected?)",
+    "not_a_folder": "The backup location is not a folder",
+    "unwritable": "The backup location cannot be written to",
+    "failed": "The backup could not be written",
+    "no_location": "Automatic backups are on, but no backup location is set",
+}
 
 
 def _json(value):
@@ -80,8 +99,12 @@ def _write_file(archive, name, path):
     return {"path": name, "size": size, "sha256": sha.hexdigest()}
 
 
-def backup_library(store, library_id: str, output: Path) -> dict:
-    """Write a new ZIP with per-file SHA-256 checksums; never replace a file."""
+def backup_library(store, library_id: str, output: Path, *, check: bool = True) -> dict:
+    """Write a new ZIP with per-file SHA-256 checksums; never replace a file.
+
+    First the active generation gets a full integrity check (``LibraryStore.full_check``; ``check=False`` when the
+    caller has just made it): on a mismatch no backup is made (and imports pause); a generation without a manifest
+    is backed up with a ``"warnings"`` line."""
     output = Path(output).expanduser().absolute()
     library = store.get(library_id)
     library_root = (store.home / "libraries" / library_id).resolve()
@@ -96,9 +119,18 @@ def backup_library(store, library_id: str, output: Path) -> dict:
     handle, temporary_name = tempfile.mkstemp(prefix=".agent-library-backup-", suffix=".part", dir=output.parent)
     os.close(handle)
     temporary = Path(temporary_name)
+    warnings = []
     try:
         with store.locked(library_id):
             generation = store.generation(library_id)
+            if check:
+                checked = store.full_check(library_id, held=True)
+                if checked["manifest"] == "missing":
+                    warnings.append("The library has no integrity manifest, so its files were not checked before this backup. "
+                                    "Run agent-library protect " + library_id + " to write one.")
+                elif not checked["ok"]:
+                    raise ValueError("The library's files do not match their integrity record; no backup was made. "
+                                     "Run: agent-library verify " + library_id + " --full")
             _validate_db(generation / "archive.sqlite3")
             entries = list(_files(generation, "generation"))
             entries.extend(_files(library_root / "annotations", "annotations"))
@@ -120,7 +152,7 @@ def backup_library(store, library_id: str, output: Path) -> dict:
                 archive.writestr("manifest.json", _json(manifest))
         # Read back the completed file, including database consistency, before
         # presenting it to the caller as a usable backup.
-        checked = verify_backup(temporary)
+        verified = verify_backup(temporary)
         if output.exists() or output.is_symlink():
             raise FileExistsError("Backup destination already exists")
         try:
@@ -147,7 +179,8 @@ def backup_library(store, library_id: str, output: Path) -> dict:
         with output.open("rb") as source:
             while block := source.read(CHUNK):
                 digest.update(block)
-        return {"path": str(output), "size": output.stat().st_size, "sha256": digest.hexdigest(), "files": checked["files"], "verified": True}
+        return {"path": str(output), "size": output.stat().st_size, "sha256": digest.hexdigest(), "files": verified["files"], "verified": True,
+                **({"warnings": warnings} if warnings else {})}
     finally:
         temporary.unlink(missing_ok=True)
 
@@ -293,7 +326,7 @@ def restore_library(store, archive: Path, name: str | None = None) -> dict:
             restored_name = name.strip() if name else checked["library"]["name"] + " (restored)"
             library = store.create(restored_name[:100])
             root = store.home / "libraries" / library["id"]
-            with store.locked(library["id"]):
+            with store.locked(library["id"]), store.writable(library["id"], "generations", "annotations"):
                 staging = root / "generations" / (".restore-" + uuid.uuid4().hex)
                 staging.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(extracted / "generation"), staging)
@@ -306,5 +339,111 @@ def restore_library(store, archive: Path, name: str | None = None) -> dict:
             return result
         except BaseException:
             if library is not None:
-                shutil.rmtree(store.home / "libraries" / library["id"], ignore_errors=True)
+                from .core import remove_library_tree
+                remove_library_tree(store.home / "libraries" / library["id"])
             raise
+
+
+def folder_name(name: str, library_id: str) -> str:
+    """The folder of a library's automatic backups: its name made valid on exFAT, NTFS and APFS, then ``-<id[:8]>``.
+
+    Characters exFAT and NTFS refuse become ``_``; leading and trailing dots and spaces go; the name keeps at most
+    ``FOLDER_CHARS`` characters; a Windows device name gets a leading ``_``."""
+    clean = _UNSAFE_CHARS.sub("_", str(name))[:FOLDER_CHARS].strip(". ")
+    if clean.split(".")[0].upper() in _RESERVED:
+        clean = "_" + clean
+    return (clean or "library") + "-" + library_id[:8]
+
+
+def auto_backup(store, library_id: str, config: dict) -> dict:
+    """Back up a library to every configured location, when ``config["backup"]["enabled"]``; never raises.
+
+    ``config`` is the settings (``settings.load(home)``). The active generation gets a full integrity check first;
+    then each location gets ``<location>/<folder_name>/<YYYYmmdd-HHMMSS>.zip`` (``backup_library``; UTC, a later
+    second when the name is taken), and that folder keeps only the newest ``keep`` ZIPs named by that exact pattern.
+    A location that is missing, not a folder or not writable, a failed check and any error while writing are
+    skipped with a ``SKIPPED`` reason. Returns ``{"written": [paths], "skipped": [{"location", "reason"}],
+    "removed": [paths]}``; a ``"failed"`` skip also has ``"error"``."""
+    result = {"written": [], "skipped": [], "removed": []}
+    part = config.get("backup", {})
+    if not part.get("enabled"):
+        return result
+    if not part.get("locations"):
+        result["skipped"].append({"location": "", "reason": "no_location"})
+        return result
+    try:
+        library = store.get(library_id)
+        intact = store.full_check(library_id)["ok"]  # a mismatch also pauses imports
+    except Exception:  # an unreadable library is not backed up; the import that called this still succeeded
+        library, intact = None, False
+    for location in part["locations"]:
+        if not intact:
+            result["skipped"].append({"location": location, "reason": "integrity"})
+            continue
+        _backup_to(store, library, location, part.get("keep", 5), result)
+    return result
+
+
+def _backup_to(store, library: dict, location: str, keep: int, result: dict) -> None:
+    root = Path(location)
+    try:
+        reason = ("missing" if not root.exists() else "not_a_folder" if not root.is_dir()
+                  else "unwritable" if not os.access(root, os.W_OK | os.X_OK) else None)
+    except OSError:
+        reason = "missing"
+    if reason:
+        result["skipped"].append({"location": location, "reason": reason})
+        return
+    folder = root / folder_name(library["name"], library["id"])
+    try:
+        moment = datetime.now(timezone.utc)
+        output = folder / moment.strftime(AUTO_STAMP + ".zip")
+        while output.exists() or output.is_symlink():
+            moment += timedelta(seconds=1)
+            output = folder / moment.strftime(AUTO_STAMP + ".zip")
+        backup_library(store, library["id"], output, check=False)  # auto_backup checked it
+    except PermissionError:
+        result["skipped"].append({"location": location, "reason": "unwritable"})
+        return
+    except Exception as exc:  # a full drive, a drive removed while writing, …: never fatal
+        result["skipped"].append({"location": location, "reason": "failed", "error": str(exc) or type(exc).__name__})
+        return
+    result["written"].append(str(output))
+    try:
+        backups = sorted((path for path in folder.iterdir() if AUTO_NAME.fullmatch(path.name) and path.is_file()
+                          and not path.is_symlink()), key=lambda path: path.name, reverse=True)
+    except OSError:
+        return
+    for old in backups[keep:]:
+        if old != output:  # a misdated newer name never pushes out the backup just written
+            try:
+                old.unlink()
+                result["removed"].append(str(old))
+            except OSError:
+                pass
+
+
+def with_auto_backup(store, library_id: str, report: dict, config: dict) -> dict:
+    """``report`` with ``"backups"`` (``auto_backup``) added; each skipped location is also added to its warnings."""
+    backups = auto_backup(store, library_id, config)
+    result = {**report, "backups": backups}
+    if backups["skipped"]:
+        result["warnings"] = [*report.get("warnings", []), *({
+            "code": "backup_skipped", **item, "message": SKIPPED[item["reason"]] + (": " + item["error"] if "error" in item else "")}
+            for item in backups["skipped"])]
+    return result
+
+
+def has_backup(store, library: dict, config: dict) -> bool:
+    """Whether a backup ZIP of the library exists: an automatic one in a configured location (on or off), or one the
+    app wrote to ``<home>/backups`` (``<id>-*.zip``)."""
+    manual = re.compile(re.escape(library["id"]) + r"-.*\.zip", re.DOTALL).fullmatch
+    places = [(Path(location) / folder_name(library["name"], library["id"]), AUTO_NAME.fullmatch)
+              for location in config["backup"]["locations"]]
+    for folder, match in [*places, (store.home / "backups", manual)]:
+        try:
+            if folder.is_dir() and any(match(path.name) for path in folder.iterdir()):
+                return True
+        except OSError:
+            continue
+    return False

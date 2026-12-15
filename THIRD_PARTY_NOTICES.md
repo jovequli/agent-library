@@ -16,6 +16,7 @@ component. Full license texts accompany source archives and installed packages.
 | entities, inside markdown-it's browser bundle | 8.1.0 | BSD-2-Clause | `web/vendor/entities.LICENSE` |
 | linkify-it, inside markdown-it's browser bundle | 6.1.0 | MIT | `web/vendor/linkify-it.LICENSE` |
 | punycode.js, inside markdown-it's browser bundle | 2.3.1 | MIT | `web/vendor/punycode.js.LICENSE` |
+| LobeHub Icons (`@lobehub/icons-static-svg`), 29 SVG files in `web/vendor/icons/` | 1.107.0 | MIT | `web/vendor/lobe-icons.LICENSE` |
 
 Paths above are relative to `src/agent_library/`. Version, npm tarball integrity,
 original member path, and SHA-256 for each bundled file are recorded in
@@ -29,6 +30,8 @@ copyright holders are Design Science, Inc. (2009–2010) and Khan Academy
 (2014–2018); they are not covered by the project's MIT license. The complete
 OFL text and all reserved names are supplied with the fonts. Runtime files have
 not been altered to add these notices.
+
+Icons: LobeHub Icons (MIT). Logos are trademarks of their owners and are used only to identify where records come from. Use of these logos does not imply affiliation with or endorsement by their owners. Anthropic and Google products are shown with our own neutral lettermarks instead of their logos.
 
 Run `python scripts/verify_vendor.py` to check every bundled file against these
 records. The reader uses these local files and does not request CDN resources.

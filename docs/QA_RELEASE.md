@@ -43,8 +43,8 @@ Actual results for each published revision are available in
   restore into an independent library. The preview server was stopped afterward.
   The bilingual screenshots in `docs/screenshots/` show only fictional demo
   sessions, with no private conversation or personal path. The default
-  `README.md` is Simplified Chinese, `README.en.md` is English, and
-  `README.zh-CN.md` is a compatibility link to the default page.
+  `README.md` is English, `README.zh-CN.md` is Simplified Chinese, and
+  `README.en.md` is a short pointer to the default page.
 - The macOS source launcher passed shell syntax checking. The Windows launcher
   is provided and reviewed but has not been run on Windows in this session.
 

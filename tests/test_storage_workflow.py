@@ -1,6 +1,7 @@
 """Portable storage/search regressions; all history is fictional and temporary."""
 from __future__ import annotations
 
+import base64
 import contextlib
 import hashlib
 import json
@@ -11,7 +12,7 @@ import unittest
 import zipfile
 from unittest.mock import patch
 
-from agent_library import query, schema
+from agent_library import protect, query, schema
 from agent_library.core import LibraryStore
 from agent_library.ingest import import_source
 
@@ -42,10 +43,60 @@ class StorageWorkflowTests(unittest.TestCase):
     def tree_digest(directory):
         return {p.relative_to(directory).as_posix(): hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.rglob('*') if p.is_file()}
 
+    def image_source(self, directory, title, image=True):
+        data = base64.b64encode(b'\x89PNG\r\n\x1a\n' + b'fictional-shared-image').decode('ascii')
+        content = [{'type': 'text', 'text': 'Look at the fictional chart.'}]
+        if image:
+            content.append({'type': 'image', 'source': {'type': 'base64', 'media_type': 'image/png', 'data': data}})
+        messages = [{'uuid': 'u-' + directory, 'sender': 'human', 'text': 'Question for ' + title, 'content': content, 'created_at': '2026-01-01T00:00:00Z'}]
+        source = self.root / directory
+        source.mkdir(parents=True, exist_ok=True)
+        (source / 'conversations.json').write_text(json.dumps([{'uuid': 'session-' + directory, 'name': title, 'updated_at': '2026-01-03T00:00:00Z', 'chat_messages': messages}]), encoding='utf-8')
+        return source
+
+    def shared_files(self, generation):
+        return [p.relative_to(generation) for p in generation.rglob('*') if p.is_file() and p.relative_to(generation).parts[0] in ('sources', 'media')]
+
+    def test_publish_keeps_current_and_previous_generation_only(self):
+        parent = self.store.generation(self.library_id).parent
+        with protect.unlocked(parent):
+            (parent / '.staging-keep').mkdir()
+        import_source(self.store, self.library_id, self.source('s0', title='Task 0'))
+        import_source(self.store, self.library_id, self.source('s1', title='Task 1'))
+        previous_current = self.store.generation(self.library_id).name
+        import_source(self.store, self.library_id, self.source('s2', title='Task 2'))
+        names = sorted(p.name for p in parent.iterdir() if not p.name.startswith('.'))
+        self.assertEqual(set(names), {self.store.generation(self.library_id).name, previous_current})
+        self.assertTrue((parent / '.staging-keep').is_dir())
+
+    def test_update_hard_links_sources_and_media_but_copies_database(self):
+        import_source(self.store, self.library_id, self.image_source('a', 'Task A'))
+        old = self.store.generation(self.library_id)
+        import_source(self.store, self.library_id, self.image_source('b', 'Task B', image=False))
+        new = self.store.generation(self.library_id)
+        relatives = self.shared_files(old)
+        self.assertTrue(any(r.parts[0] == 'media' for r in relatives))
+        self.assertTrue(any(r.parts[0] == 'sources' for r in relatives))
+        for relative in relatives:
+            self.assertEqual((old / relative).stat().st_ino, (new / relative).stat().st_ino)
+        self.assertNotEqual((old / 'archive.sqlite3').stat().st_ino, (new / 'archive.sqlite3').stat().st_ino)
+
+    def test_reimported_media_does_not_rewrite_previous_generation(self):
+        import_source(self.store, self.library_id, self.image_source('a', 'Task A'))
+        old = self.store.generation(self.library_id)
+        media_relative = next(r for r in self.shared_files(old) if r.parts[0] == 'media')
+        before = (old / media_relative).stat()
+        import_source(self.store, self.library_id, self.image_source('b', 'Task B'))
+        new = self.store.generation(self.library_id)
+        after = (old / media_relative).stat()
+        self.assertEqual((before.st_mtime_ns, before.st_ino), (after.st_mtime_ns, after.st_ino))
+        self.assertEqual((new / media_relative).stat().st_ino, before.st_ino)
+        self.assertTrue(self.store.doctor()['ok'])
+
     def test_future_schema_rejected_by_open_and_validator_without_rewrite(self):
         generation = self.store.generation(self.library_id)
         path = generation / 'archive.sqlite3'
-        with contextlib.closing(sqlite3.connect(path)) as db, db:
+        with protect.unlocked(generation, path), contextlib.closing(sqlite3.connect(path)) as db, db:
             db.execute(f'PRAGMA user_version={schema.VERSION + 1}')
         before = path.read_bytes()
         with self.assertRaisesRegex(ValueError, 'Unsupported schema'):
@@ -70,7 +121,7 @@ class StorageWorkflowTests(unittest.TestCase):
         import_source(self.store, self.library_id, source)
         result = query.sessions(self.store, self.library_id, q='shared work', provider='other_agent')
         self.assertEqual(result['total'], 1)
-        self.assertIn({'id': 'other_agent', 'name': 'other_agent'}, result['providers'])
+        self.assertIn({'id': 'other_agent', 'name': 'other_agent', 'icon': None}, result['providers'])
 
     def test_zip_device_path_is_rejected_without_publishing(self):
         source = self.root / 'unsafe.zip'
@@ -153,7 +204,8 @@ class StorageWorkflowTests(unittest.TestCase):
         ]
         (source / 'conversations.json').write_text(json.dumps(entries))
         import_source(self.store, self.library_id, source)
-        with contextlib.closing(sqlite3.connect(self.store.generation(self.library_id) / 'archive.sqlite3')) as db, db:
+        generation = self.store.generation(self.library_id)
+        with protect.unlocked(generation, generation / 'archive.sqlite3'), contextlib.closing(sqlite3.connect(generation / 'archive.sqlite3')) as db, db:
             db.execute("UPDATE archive_info SET value='like' WHERE key='search'")
         for term in ('%', '_', '\\', '100%_done\\folder', '中文'):
             with self.subTest(term=term):

@@ -6,6 +6,9 @@ import sqlite3
 from pathlib import Path
 
 VERSION = 1
+MANIFEST = "manifest.json"
+MANIFEST_VERSION = 1  # {"format", "version", "generation": its folder name, "files": {path: {size, mtime_ns, sha256}}}
+INTEGRITY_FLAG = "integrity-flag.json"  # <library root>/: {"time", "generation", "missing", "changed", "extra"} counts
 REQUIRED = {
     "sessions": {"id", "native_id", "dataset", "provider", "title", "project", "created_at", "updated_at", "kind", "parent_id", "metadata_json"},
     "messages": {"id", "session_id", "ordinal", "native_id", "role", "kind", "text", "created_at", "source_path", "source_line", "parent_id", "media_json", "metadata_json"},

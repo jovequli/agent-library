@@ -41,7 +41,7 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(found["total"], 1)
         self.assertIn("虚构测试需求", found["items"][0]["preview"])
         prompt = self.run_cli("handoff", library["id"], found["items"][0]["id"], "--lang", "zh-CN", env=env)
-        self.assertIn("任务目标", prompt)
+        self.assertIn("## 当前任务", prompt)
         missing = self.root / "不存在的备份.zip"
         result = subprocess.run([sys.executable, "-m", "agent_library", "verify-backup", str(missing)], capture_output=True, encoding="utf-8", env=env)
         self.assertEqual(result.returncode, 1)

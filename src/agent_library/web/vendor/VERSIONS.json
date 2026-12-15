@@ -70,5 +70,196 @@
         "sha256": "6c081431591d9df696c82dc598fe1423765b8a299b200ed00b281afd0f64c490"
       }
     ]
+  },
+  {
+    "name": "@lobehub/icons-static-svg",
+    "version": "1.107.0",
+    "license": "MIT",
+    "source": "https://registry.npmjs.org/@lobehub/icons-static-svg/-/icons-static-svg-1.107.0.tgz",
+    "registry": "https://registry.npmjs.org/",
+    "integrity": "sha512-eCcev8PGmtOMm67S/bzLHM/XH9XOMbdv5PW8h2gfpT7O81DbD+dz+91+I5P9YPS1HdLXViXFsHZH/jUBBvJNcA==",
+    "license_commit": "979a584b5e04a0354532c3ec296092ce57d9a9c9",
+    "files": [
+      {
+        "file": "icons/codex.svg",
+        "npm_member": "package/icons/codex-color.svg",
+        "bytes": 1769,
+        "sha256": "4a2f43ce46b5b6e3722c95088f88d26ef91e6a8c2e598e70642a1c54367386e4"
+      },
+      {
+        "file": "icons/cursor.svg",
+        "npm_member": "package/icons/cursor.svg",
+        "bytes": 547,
+        "sha256": "0cb51bddf264ae108926fd554c063ef40fc1aac3c5c921ddb39ad184e4e5d0ef"
+      },
+      {
+        "file": "icons/windsurf.svg",
+        "npm_member": "package/icons/windsurf.svg",
+        "bytes": 820,
+        "sha256": "e3c836aae05a3741e33d5c5a38d4167aacfbb69e480d098b8b94cad8c90e0d08"
+      },
+      {
+        "file": "icons/githubcopilot.svg",
+        "npm_member": "package/icons/githubcopilot.svg",
+        "bytes": 2019,
+        "sha256": "bbc7fddc13448236e5edea8c399d2072dc40aa5da5bca07f7a2f412405c500a3"
+      },
+      {
+        "file": "icons/cline.svg",
+        "npm_member": "package/icons/cline.svg",
+        "bytes": 750,
+        "sha256": "9003d2cdce82b016147b732abb4def60af55c348ba2cea2ba0b69a3c7d159b19"
+      },
+      {
+        "file": "icons/roocode.svg",
+        "npm_member": "package/icons/roocode.svg",
+        "bytes": 763,
+        "sha256": "34904d40bfd976b5c1c7495d2fdfdca1c137cb416bff2000184e0ee27bfb5161"
+      },
+      {
+        "file": "icons/trae.svg",
+        "npm_member": "package/icons/trae-color.svg",
+        "bytes": 377,
+        "sha256": "e7aca314ce71b8fa0a7aece005d585772bac24266fc6688cf398e622d4acaf02"
+      },
+      {
+        "file": "icons/kiro.svg",
+        "npm_member": "package/icons/kiro-color.svg",
+        "bytes": 960,
+        "sha256": "4eae4d6e818da7342c32c7d443ab7c97b93c544db9af379d5b5bf7f0a3127d66"
+      },
+      {
+        "file": "icons/opencode.svg",
+        "npm_member": "package/icons/opencode.svg",
+        "bytes": 235,
+        "sha256": "7cfa6e9d6726f7c9fa26c7d9aef0dfec52d20a137380454340f30f12ccbfd302"
+      },
+      {
+        "file": "icons/amp.svg",
+        "npm_member": "package/icons/amp-color.svg",
+        "bytes": 520,
+        "sha256": "6df4cced9e35703d6263d65968985e8afdff68b61358daf9cc09fa16dd9b2aad"
+      },
+      {
+        "file": "icons/codebuddy.svg",
+        "npm_member": "package/icons/codebuddy-color.svg",
+        "bytes": 1589,
+        "sha256": "033d5da624460e686046f22b4e242b6b86484ad84ec4877e4efa15a9fb642b97"
+      },
+      {
+        "file": "icons/qoder.svg",
+        "npm_member": "package/icons/qoder-color.svg",
+        "bytes": 6196,
+        "sha256": "396596d247477e2a036c141a16ec266df7b14c0130b777a68fd04bc89af50bc8"
+      },
+      {
+        "file": "icons/cherrystudio.svg",
+        "npm_member": "package/icons/cherrystudio-color.svg",
+        "bytes": 1432,
+        "sha256": "498c8aa4500ff30354d26f689fa599014db640b28283c6c860b01c277bff32d0"
+      },
+      {
+        "file": "icons/openai.svg",
+        "npm_member": "package/icons/openai.svg",
+        "bytes": 1687,
+        "sha256": "a595df6b423920c67a7f8f73c063e4bfb72d415948097b6cac063a2366bb5186"
+      },
+      {
+        "file": "icons/deepseek.svg",
+        "npm_member": "package/icons/deepseek-color.svg",
+        "bytes": 2164,
+        "sha256": "deba5f98a5c1796e20fcac3149bcd7eb8a32f0bdd04d048819400b1f28bd1439"
+      },
+      {
+        "file": "icons/kimi.svg",
+        "npm_member": "package/icons/kimi-color.svg",
+        "bytes": 781,
+        "sha256": "0bdb95375d7c6e90a1850e91cd36770da2bc98fa33ec2d783f4a8fed027da85f"
+      },
+      {
+        "file": "icons/qwen.svg",
+        "npm_member": "package/icons/qwen-color.svg",
+        "bytes": 1016,
+        "sha256": "a158a0e3ed5b541e4f91384ece02c3acf0a0d81b7b11a46d77bafb248b09e32c"
+      },
+      {
+        "file": "icons/doubao.svg",
+        "npm_member": "package/icons/doubao-color.svg",
+        "bytes": 1153,
+        "sha256": "3cd31ba03ae44b8c29561597a3b863809efecb13fcdfd08407a086df86a69b55"
+      },
+      {
+        "file": "icons/zhipu.svg",
+        "npm_member": "package/icons/zhipu-color.svg",
+        "bytes": 3597,
+        "sha256": "8174e65ff71647d5c705c920c953a82bd723d9e3e42887bdd4ffc9dfe51207a0"
+      },
+      {
+        "file": "icons/grok.svg",
+        "npm_member": "package/icons/grok.svg",
+        "bytes": 756,
+        "sha256": "9175fc90c22655160231976c849f25a03b888d7cc0e04c5f1b987b659bb07c95"
+      },
+      {
+        "file": "icons/mistral.svg",
+        "npm_member": "package/icons/mistral-color.svg",
+        "bytes": 655,
+        "sha256": "722f74b289d95486b43662fe24fa883b333701296f618406cd0ed502299170b6"
+      },
+      {
+        "file": "icons/meta.svg",
+        "npm_member": "package/icons/meta-color.svg",
+        "bytes": 6022,
+        "sha256": "adf9f2c1a646ccd3a37ca8c2e7e5985d64630cd633f4b95fba393d1d44e0578c"
+      },
+      {
+        "file": "icons/perplexity.svg",
+        "npm_member": "package/icons/perplexity-color.svg",
+        "bytes": 603,
+        "sha256": "8353f3ab20822f1a933224b0ea32cc39f0c32d5740f4af8c254b0f418e0a3a70"
+      },
+      {
+        "file": "icons/minimax.svg",
+        "npm_member": "package/icons/minimax-color.svg",
+        "bytes": 1570,
+        "sha256": "7f7187fa6d9b341ac5f22f6c5a970523afb439dc45566d64eb4f4b9b604d6b01"
+      },
+      {
+        "file": "icons/hunyuan.svg",
+        "npm_member": "package/icons/hunyuan-color.svg",
+        "bytes": 1115,
+        "sha256": "510e7bb438506b5aadfaf8b9551d1606efd5b4171161a64a64204c72a453658a"
+      },
+      {
+        "file": "icons/wenxin.svg",
+        "npm_member": "package/icons/wenxin-color.svg",
+        "bytes": 1509,
+        "sha256": "9fb88d8b6f7be470ddb07f0574ec276b08a35ba96d73ec5f2f3b6fc338da5cb6"
+      },
+      {
+        "file": "icons/ollama.svg",
+        "npm_member": "package/icons/ollama.svg",
+        "bytes": 3290,
+        "sha256": "3a268218fb2e6e81fa31df70f70b51331625047794db81db21d35359428fae7a"
+      },
+      {
+        "file": "icons/lmstudio.svg",
+        "npm_member": "package/icons/lmstudio.svg",
+        "bytes": 1253,
+        "sha256": "4a575e8382b52ce742ac5d21d361a7d2a08cea7c12390ee1bbb755ef7d3cc25b"
+      },
+      {
+        "file": "icons/openrouter.svg",
+        "npm_member": "package/icons/openrouter-color.svg",
+        "bytes": 357,
+        "sha256": "17bede1b89166f824ee06753dc526a3f5e18b769706deaab09d04a3a98de1a78"
+      },
+      {
+        "file": "lobe-icons.LICENSE",
+        "source_url": "https://raw.githubusercontent.com/lobehub/lobe-icons/979a584b5e04a0354532c3ec296092ce57d9a9c9/LICENSE",
+        "bytes": 1064,
+        "sha256": "add9d7531d1b21646317a8958e38fc727506fa39d24bdecb44154d943c82753a"
+      }
+    ]
   }
 ]

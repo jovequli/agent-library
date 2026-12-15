@@ -69,7 +69,7 @@ class DistributionChecks(unittest.TestCase):
     def test_complete_wheel_contains_all_notices_and_declared_licenses(self):
         result = distribution.inspect_distribution(self.wheel())
         self.assertEqual(result["kind"], "wheel")
-        self.assertEqual(result["verified_vendor_assets"], 77)
+        self.assertEqual(result["verified_vendor_assets"], 107)
         self.assertEqual(result["fonts"], 60)
 
     def test_missing_font_permission_is_rejected_even_with_updated_record(self):

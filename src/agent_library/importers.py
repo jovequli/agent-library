@@ -17,7 +17,14 @@ from pathlib import Path, PurePosixPath
 import re
 from typing import Any
 
-PROVIDERS = ("claude", "claude_code", "cowork")
+try:
+    from compression import zstd as _zstd
+except ImportError:
+    _zstd = None
+
+_READ_ERRORS = (OSError, EOFError) + ((_zstd.ZstdError,) if _zstd else ())
+ROLLOUT_NAME = re.compile(r"^rollout-.+\.jsonl(?:\.zst)?$")
+PROVIDERS = ("claude", "claude_code", "cowork", "codex")
 _IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp"}
 _BINARY_KEYS = {"data", "base64", "image_base64"}
 _MAX_EMBEDDED_IMAGE = 32 * 1024 * 1024
@@ -90,10 +97,12 @@ class _Reader:
             raise ValueError("Source must not be a symlink")
         if self.selected.is_file():
             return [self.selected]
+        from . import agent_sources
+        homes = set(agent_sources.HOMES.values())  # read only by their own adapters
         files = []
         for directory, dirs, names in os.walk(self.selected, followlinks=False):
             parent = Path(directory)
-            dirs[:] = sorted(name for name in dirs if name not in (".git", "__pycache__", "node_modules") and not (parent / name).is_symlink())
+            dirs[:] = sorted(name for name in dirs if name not in (".git", "__pycache__", "node_modules") and name.lower() not in homes and not (parent / name).is_symlink())
             for name in sorted(names):
                 path = parent / name
                 if path.is_file() and not path.is_symlink():
@@ -113,8 +122,13 @@ class _Reader:
         return data
 
     def jsonl(self, path: Path):
+        compressed = path.name.endswith((".zst", ".zstd"))  # Codex rollouts, DeepSeek Harness sessions
+        if compressed and _zstd is None:
+            self.warn("zstd_unsupported", path)
+            return
         try:
-            with path.open("r", encoding="utf-8-sig", errors="replace") as stream:
+            opened = _zstd.open(path, "rt", encoding="utf-8", errors="replace") if compressed else path.open("r", encoding="utf-8-sig", errors="replace")
+            with opened as stream:
                 for line, raw in enumerate(stream, 1):
                     if not raw.strip():
                         continue
@@ -127,7 +141,7 @@ class _Reader:
                         self.warn("non_object_jsonl_row", path, line)
                         continue
                     yield line, data
-        except OSError:
+        except _READ_ERRORS:
             self.warn("source_read_error", path)
 
     def image(self, block: dict, path: Path, session_dir: Path | None = None) -> list[str]:
@@ -567,7 +581,7 @@ def _code(reader: _Reader, cowork_roots: list[Path]) -> list[dict]:
     main_ids = set()
     logs = [p for p in reader.files if p.suffix == ".jsonl" and not any(root in p.parents for root in cowork_roots)]
     for path in logs:
-        if path.name == "history.jsonl" or path.name.startswith("audit"):
+        if path.name == "history.jsonl" or path.name.startswith("audit") or ROLLOUT_NAME.match(path.name):
             continue
         rows = list(reader.jsonl(path))
         if not any(row.get("type") in ("user", "assistant", "system") for _, row in rows):
@@ -635,6 +649,121 @@ def _code(reader: _Reader, cowork_roots: list[Path]) -> list[dict]:
             session = _session("global-context", "claude_code", "Historical global instructions", kind="context")
             session["messages"] = [_message("global-context", "system", "context", "[Historical global requirements; review applicability before reuse]\n" + _clean(text), reader.relative(path))]
             result.append(_finish(session))
+    return result
+
+
+def _codex_injected(text: str) -> bool:
+    """Codex wraps context it injects into user turns in `# AGENTS.md` or one `<tag>…</tag>` block."""
+    text = text.strip()
+    tag = re.match(r"<([A-Za-z_][\w.:-]*)(?:\s[^<>]*)?>", text)
+    return text.startswith("# AGENTS.md") or bool(tag and text.endswith(f"</{tag.group(1)}>"))
+
+
+def _codex_titles(reader: _Reader) -> dict[str, str]:
+    latest: dict[str, tuple[str, str]] = {}
+    for path in reader.files:
+        if path.name != "session_index.jsonl":
+            continue
+        for _, row in reader.jsonl(path):
+            ident, name, updated = str(row.get("id") or ""), str(row.get("thread_name") or ""), str(row.get("updated_at") or "")
+            if ident and name and updated >= latest.get(ident, ("", ""))[0]:
+                latest[ident] = (updated, name)
+    return {ident: name for ident, (_, name) in latest.items()}
+
+
+def _codex_session(meta: dict, title: str) -> dict:
+    ident = str(meta["id"])
+    source = meta.get("source")
+    subagent = source.get("subagent") if isinstance(source, dict) else None
+    child = isinstance(subagent, dict) and ("thread_spawn" in subagent or subagent.get("other") == "guardian")
+    parent = str(meta["parent_thread_id"]) if child and meta.get("parent_thread_id") else None
+    session = _session(ident, "codex", title, str(meta.get("cwd") or ""), "subagent" if child else "main", parent)
+    session["created_at"] = _date(meta.get("timestamp"))
+    session["metadata"] = {key: str(meta.get(key) or "") for key in ("originator", "cli_version", "model_provider")}
+    if meta.get("forked_from_id"):
+        session["metadata"]["forked_from"] = str(meta["forked_from_id"])
+    session["metadata"]["historical"] = True
+    return session
+
+
+def _codex_records(reader: _Reader, row: dict, path: Path, relative: str, line: int, ident: str) -> list[dict]:
+    typ, timestamp = row.get("type"), row.get("timestamp", "")
+    payload = row["payload"] if isinstance(row.get("payload"), dict) else {}
+    item = payload.get("type")
+    if typ == "compacted":
+        # replacement_history repeats earlier messages, so only mark the spot.
+        return [_message(ident, "system", "context", "[Context compacted here]", relative, line, timestamp)]
+    if typ == "event_msg" and item == "turn_aborted":
+        return [_message(ident, "system", "metadata", "[Turn interrupted]", relative, line, timestamp)]
+    if typ != "response_item":
+        return []
+    if item == "message" and payload.get("role") in ("user", "assistant", "developer"):
+        role = payload["role"]
+        records = _blocks(reader, payload.get("content", ""), "system" if role == "developer" else role, ident, path, line, timestamp)
+        for record in records:
+            if record["kind"] == "text" and (role == "developer" or (role == "user" and _codex_injected(record["text"]))):
+                record["role"], record["kind"] = "system", "context"
+        return records
+    if item == "reasoning":
+        summary = payload.get("summary") if isinstance(payload.get("summary"), list) else []
+        text = "\n\n".join(_text(part["text"]) for part in summary if isinstance(part, dict) and part.get("text"))
+        return [_message(ident, "assistant", "thinking", text, relative, line, timestamp)] if text else []
+    if item in ("function_call", "custom_tool_call"):
+        name = str(payload.get("name") or "tool")
+        body = _text(payload.get("arguments") if item == "function_call" else payload.get("input"))
+        return [_message(ident, "assistant", "tool", f"{name}\n{body}", relative, line, timestamp, metadata={"tool_id": str(payload.get("call_id") or ""), "tool_name": name})]
+    if item in ("function_call_output", "custom_tool_call_output"):
+        return [_message(ident, "tool", "tool", _text(payload.get("output")), relative, line, timestamp, metadata={"tool_id": str(payload.get("call_id") or "")})]
+    if item == "web_search_call":
+        return [_message(ident, "assistant", "tool", "web_search\n" + _dump(payload.get("action")), relative, line, timestamp, metadata={"tool_name": "web_search"})]
+    if item in ("tool_search_call", "tool_search_output"):
+        detail = {k: v for k, v in payload.items() if k not in ("id", "type", "internal_chat_message_metadata_passthrough")}
+        metadata = {"tool_id": str(payload["call_id"])} if payload.get("call_id") else {}
+        return [_message(ident, "assistant" if item == "tool_search_call" else "tool", "tool", "tool_search\n" + _dump(detail), relative, line, timestamp, metadata=metadata)]
+    if item == "agent_message":
+        header = f"{payload.get('author') or ''} → {payload.get('recipient') or ''}"
+        return [_message(ident, "assistant", "tool", f"{header}\n{_text(payload.get('content'))}", relative, line, timestamp)]
+    return []
+
+
+def _codex(reader: _Reader) -> list[dict]:
+    """One session per rollout file; files sharing a session id merge in parse_source."""
+    titles = _codex_titles(reader)
+    result = []
+    for path in [p for p in reader.files if ROLLOUT_NAME.match(p.name)]:
+        # The file name's trailing UUID survives moves and compression; the path does not.
+        file_uuid = re.sub(r"\.jsonl(?:\.zst)?$", "", path.name)[-36:]
+        relative = reader.relative(path)
+        session, collector, start, branch = None, _Collector(), None, False
+        warned = len(reader.warnings)
+        for line, row in reader.jsonl(path):
+            payload = row["payload"] if isinstance(row.get("payload"), dict) else {}
+            if session is None:
+                # Only the file's first row describes this thread; a later session_meta is inherited
+                # (the parent's). A damaged first line leaves a reader warning before this row.
+                if len(reader.warnings) > warned or row.get("type") != "session_meta" or not payload.get("id"):
+                    reader.warnings.append({"code": "codex_session_meta_missing", "file": relative})
+                    break
+                session = _codex_session(payload, titles.get(str(payload["id"]), ""))
+                start = payload.get("subagent_history_start_ordinal") or payload.get("forked_from_ordinal_exclusive")
+                branch = bool(payload.get("history_base"))
+                if isinstance(start, int):
+                    parent = payload.get("parent_thread_id") or payload.get("forked_from_id")
+                    collector.add(_message("inherited-history", "system", "context", f"[Started from thread {parent}; earlier history is in that thread]", relative, line, payload.get("timestamp")))
+                continue
+            ordinal = row.get("ordinal") if isinstance(row.get("ordinal"), int) else None
+            if isinstance(start, int) and (line - 1 if ordinal is None else ordinal) < start:
+                continue
+            if payload.get("id"):
+                ident = f"{payload.get('type')}:{payload['id']}"
+            elif ordinal is not None:
+                ident = f"ord:{file_uuid}:{ordinal}" if branch else f"ord:{ordinal}"
+            else:
+                ident = f"line:{line}"
+            for record in _codex_records(reader, row, path, relative, line, ident):
+                collector.add(record)
+        if session:
+            result.append(_finish(session, collector))
     return result
 
 
@@ -719,30 +848,41 @@ def _portable(reader: _Reader) -> list[dict]:
     return result
 
 
-def parse_source(path: Path, provider: str = "auto") -> dict:
+def parse_source(path: Path, provider: str = "auto", allow_empty: bool = False) -> dict:
     """Normalize supported source files without writing to the selected source.
 
     ``path`` is a directory, official conversations JSON, Code JSONL, or Cowork
     audit JSONL. ZIP extraction and immutable source snapshots belong to ingest.
     An auto import may discover several providers in one explicitly selected tree.
+    ``allow_empty`` returns an empty session list instead of raising.
+    The providers of ``agent_sources`` (explicit, or detected from their folders) read only their chat files.
     """
+    from . import agent_sources
     selected = Path(path).expanduser().absolute()
-    if provider not in ("auto", "agent_library", *PROVIDERS):
+    if provider not in ("auto", "agent_library", *PROVIDERS, *agent_sources.PROVIDERS):
         raise ValueError("Unsupported provider")
     if not selected.exists():
         raise ValueError("Source does not exist")
     if selected.is_symlink():
         raise ValueError("Source must not be a symlink")
     selected = selected.resolve()
-    reader = _Reader(selected)
-    roots = _cowork_roots(reader)
-    sessions = _portable(reader) if provider in ("auto", "agent_library") else []
-    if provider in ("auto", "claude"):
-        sessions.extend(_claude(reader))
-    if provider in ("auto", "cowork"):
-        sessions.extend(_cowork(reader, roots))
-    if provider in ("auto", "claude_code"):
-        sessions.extend(_code(reader, roots))
+    agent = provider if provider in agent_sources.PROVIDERS else (agent_sources.detect(selected) if provider == "auto" else None)
+    if agent:
+        parsed = agent_sources.parse(selected, agent)
+        sessions, warnings, media = parsed["sessions"], parsed["warnings"], parsed["media"]
+    else:
+        reader = _Reader(selected)
+        roots = _cowork_roots(reader)
+        sessions = _portable(reader) if provider in ("auto", "agent_library") else []
+        if provider in ("auto", "claude"):
+            sessions.extend(_claude(reader))
+        if provider in ("auto", "cowork"):
+            sessions.extend(_cowork(reader, roots))
+        if provider in ("auto", "claude_code"):
+            sessions.extend(_code(reader, roots))
+        if provider in ("auto", "codex"):
+            sessions.extend(_codex(reader))
+        warnings, media = reader.warnings, reader.media
     # Combining duplicate exports should not replace a newer copy arbitrarily.
     merged: dict[tuple[str, str], tuple[dict, _Collector]] = {}
     for session in sessions:
@@ -755,10 +895,10 @@ def parse_source(path: Path, provider: str = "auto") -> dict:
         destination["created_at"] = min(filter(None, (destination["created_at"], session["created_at"])), default="")
         destination["updated_at"] = max(destination["updated_at"], session["updated_at"])
     sessions = [_finish(session, collector) for session, collector in merged.values()]
-    if not sessions:
+    if not sessions and not allow_empty:
         raise ValueError("No supported conversation source found")
     found = sorted({session["provider"] for session in sessions})
-    return {"sessions": sessions, "warnings": reader.warnings, "provider": found[0] if len(found) == 1 else "mixed", "media": reader.media}
+    return {"sessions": sessions, "warnings": warnings, "provider": found[0] if len(found) == 1 else "mixed", "media": media}
 
 
 def create_demo_source(path: Path) -> Path:

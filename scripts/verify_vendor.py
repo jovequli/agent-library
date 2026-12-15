@@ -3,6 +3,7 @@
 from pathlib import Path
 import hashlib
 import json
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 VENDOR = ROOT / "src" / "agent_library" / "web" / "vendor"
@@ -11,8 +12,12 @@ REQUIRED_LICENSES = {
     "markdown-it.LICENSE", "dompurify.LICENSE", "dompurify.LICENSE-MPL",
     "highlight.LICENSE", "katex.LICENSE", "katex-fonts.LICENSE-OFL",
     "mdurl.LICENSE", "uc.micro.LICENSE", "entities.LICENSE",
-    "linkify-it.LICENSE", "punycode.js.LICENSE",
+    "linkify-it.LICENSE", "punycode.js.LICENSE", "lobe-icons.LICENSE",
 }
+# Icons are shown with <img>; still reject anything that could run or fetch.
+UNSAFE_SVG = re.compile(
+    rb"<\s*(?:script|foreignObject)\b|href\s*=\s*[\"']?\s*(?:https?:|//)|javascript:|\bon[a-z]+\s*=",
+    re.IGNORECASE)
 
 
 def verify_vendor(vendor=VENDOR):
@@ -40,6 +45,8 @@ def verify_vendor(vendor=VENDOR):
             data = path.read_bytes()
             if len(data) != entry["bytes"] or hashlib.sha256(data).hexdigest() != entry["sha256"]:
                 raise ValueError(f"Vendor asset mismatch: {name}")
+            if name.endswith(".svg") and UNSAFE_SVG.search(data):
+                raise ValueError(f"Unsafe SVG content: {name}")
             checked += 1
     if not REQUIRED_LICENSES <= assets:
         raise ValueError("Required bundled component license text is missing")

@@ -22,7 +22,8 @@ import zipfile
 from check_release import inspect_entry, validate_archive_name
 
 VENDOR_LICENSES = ("markdown-it.LICENSE", "dompurify.LICENSE", "dompurify.LICENSE-MPL", "highlight.LICENSE", "katex.LICENSE",
-                   "mdurl.LICENSE", "uc.micro.LICENSE", "entities.LICENSE", "linkify-it.LICENSE", "punycode.js.LICENSE", "katex-fonts.LICENSE-OFL")
+                   "mdurl.LICENSE", "uc.micro.LICENSE", "entities.LICENSE", "linkify-it.LICENSE", "punycode.js.LICENSE", "katex-fonts.LICENSE-OFL",
+                   "lobe-icons.LICENSE")
 CORE = ("__init__.py", "__main__.py", "cli.py", "core.py", "schema.py", "ingest.py", "importers.py", "query.py", "handoff.py", "backup.py", "server.py", "legacy.py")
 MAX_MEMBERS = 10_000
 MAX_FILE_BYTES = 32 * 1024**2
@@ -30,7 +31,7 @@ MAX_TOTAL_BYTES = 200 * 1024**2
 LICENSE_EXPRESSION = "MIT AND BSD-2-Clause AND BSD-3-Clause AND Apache-2.0 AND OFL-1.1"
 README_FILES = ("README.md", "README.en.md", "README.zh-CN.md")
 README_SCREENSHOTS = tuple("docs/screenshots/" + view + "-" + language + ".jpg"
-                          for language in ("zh-CN", "en") for view in ("library", "handoff", "import", "dark-mode"))
+                          for language in ("zh-CN", "en") for view in ("library", "conversation", "handoff", "import", "dark-mode"))
 
 
 def validate_readme_images(files):

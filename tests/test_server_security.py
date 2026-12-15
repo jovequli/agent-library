@@ -5,12 +5,20 @@ from contextlib import closing
 import hashlib
 import http.client
 import json
+import os
 from pathlib import Path
+import re
+import shutil
+import signal
 import sqlite3
+import subprocess
+import sys
 import tempfile
 import threading
+import time
 import unittest
 
+from agent_library import core, protect
 from agent_library.core import LibraryStore
 from agent_library.server import make_server
 
@@ -26,11 +34,13 @@ class ServerBoundaryTests(unittest.TestCase):
         cls.sid = hashlib.sha256(b"fictional-session").hexdigest()
         cls.mid = hashlib.sha256(b"fictional-image").hexdigest()
         generation = cls.store.generation(cls.first["id"])
-        (generation / "media" / "fictional.png").write_bytes(b"\x89PNG\r\n\x1a\nfictional")
-        with closing(sqlite3.connect(generation / "archive.sqlite3")) as db:
-            db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)", (cls.sid, "fictional-native", "fixture", "claude", "Fictional conversation", "", "", "", "main", None, "{}"))
-            db.execute("INSERT INTO media VALUES (?,?,?,?,?)", (cls.mid, "media/fictional.png", "image/png", "fictional.png", 17))
-            db.commit()
+        # Published records are locked; this fixture writes into them directly.
+        with protect.unlocked(generation, generation / "media", generation / "archive.sqlite3"):
+            (generation / "media" / "fictional.png").write_bytes(b"\x89PNG\r\n\x1a\nfictional")
+            with closing(sqlite3.connect(generation / "archive.sqlite3")) as db:
+                db.execute("INSERT INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)", (cls.sid, "fictional-native", "fixture", "claude", "Fictional conversation", "", "", "", "main", None, "{}"))
+                db.execute("INSERT INTO media VALUES (?,?,?,?,?)", (cls.mid, "media/fictional.png", "image/png", "fictional.png", 17))
+                db.commit()
         cls.server = make_server(cls.store)
         cls.port = cls.server.server_address[1]
         cls.thread = threading.Thread(target=cls.server.serve_forever, daemon=True)
@@ -131,6 +141,86 @@ class ServerBoundaryTests(unittest.TestCase):
         status, _, body = self.request("/api/backup/download?job_id=../../outside-secret.txt")
         self.assertEqual(status, 400)
         self.assertNotIn(b"Fictional outside sentinel", body)
+
+
+class GracefulStopTests(unittest.TestCase):
+    """The app stops on SIGTERM or SIGHUP only after the jobs that are running finish (fictional data only)."""
+
+    def setUp(self):
+        self.base = Path(tempfile.mkdtemp(prefix="al-stop-")).resolve()
+        self.addCleanup(self.cleanup)
+        self.store = LibraryStore(self.base / "home")
+        self.ident = self.store.create("Fictional stop library")["id"]
+
+    def cleanup(self):
+        protect.unlock_tree(self.base)
+        shutil.rmtree(self.base, ignore_errors=True)
+
+    def test_a_stopping_app_takes_no_new_job(self):
+        server = make_server(self.store)
+        self.addCleanup(server.application.executor.shutdown, wait=True)
+        self.addCleanup(server.server_close)
+        server.application.closing = True
+        with self.assertRaisesRegex(ValueError, "shutting down"):
+            server.application.job(lambda update: None)
+
+    @unittest.skipIf(os.name == "nt", "POSIX signals")
+    def test_sigterm_and_sighup_wait_for_a_running_import(self):
+        for number, signum in enumerate((signal.SIGTERM, signal.SIGHUP)):
+            with self.subTest(signal=signum):
+                self.check_stop(signum, number)
+
+    def check_stop(self, signum, number):
+        source = self.base / f"source-{number}"
+        source.mkdir()
+        (source / "conversations.json").write_text(json.dumps([{
+            "uuid": f"stop-{number}", "name": "Fictional stop", "updated_at": "2026-01-03T00:00:00Z",
+            "chat_messages": [{"uuid": f"stop-{number}-1", "sender": "human", "text": "A fictional question.",
+                               "created_at": "2026-01-01T00:00:00Z"}]}]), encoding="utf-8")
+        started, finished = self.base / f"started-{number}", self.base / f"finished-{number}"
+        script = "\n".join([
+            "import sys, time",
+            "from pathlib import Path",
+            "from agent_library import protect, server",
+            f"protect.IMMUTABLE_SUPPORTED = {protect.IMMUTABLE_SUPPORTED!r}  # as in this process",
+            "from agent_library.core import LibraryStore",
+            "real = server.import_source",
+            "def slow(*args, **kwargs):",
+            "    Path(sys.argv[2]).write_text('started')",
+            "    time.sleep(1.5)",
+            "    result = real(*args, **kwargs)",
+            "    Path(sys.argv[3]).write_text('finished')",
+            "    return result",
+            "server.import_source = slow",
+            "server.serve(LibraryStore(sys.argv[1]))"])
+        env = {**os.environ, "PYTHONPATH": str(Path(core.__file__).resolve().parents[1])}
+        process = subprocess.Popen([sys.executable, "-c", script, str(self.store.home), str(started), str(finished)],
+                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        port = int(re.search(r"127\.0\.0\.1:(\d+)/", process.stdout.readline()).group(1))
+        host = {"Host": f"127.0.0.1:{port}"}
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("GET", "/api/state", headers=host)
+        token = json.loads(connection.getresponse().read())["csrf_token"]
+        connection.request("POST", "/api/import", body=json.dumps({"library_id": self.ident, "path": str(source)}),
+                           headers={**host, "Content-Type": "application/json", "X-Agent-Library-Token": token})
+        self.assertEqual(connection.getresponse().status, 202)
+        connection.close()
+        deadline = time.monotonic() + 15
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        self.assertTrue(started.exists())
+        process.send_signal(signum)
+        process.wait(timeout=60)
+        process.stdout.close()
+        process.stderr.close()
+        self.assertEqual(process.returncode, 0)
+        self.assertTrue(finished.exists())  # the running import was not cut off
+        with closing(self.store.connect(self.ident)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM sessions").fetchone()[0], number + 1)
+        root = self.store.root(self.ident)
+        for path in (root, root / "CURRENT", root / "library.json", self.store.generation(self.ident) / "archive.sqlite3"):
+            self.assertTrue(protect.is_locked(path), path)
 
 
 if __name__ == "__main__":

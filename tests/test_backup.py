@@ -11,6 +11,7 @@ from unittest.mock import patch
 import warnings
 import zipfile
 
+from agent_library import integrity, protect, schema
 from agent_library.backup import backup_library, restore_library, verify_backup
 from agent_library.core import LibraryStore
 
@@ -24,13 +25,18 @@ class BackupTests(unittest.TestCase):
         self.library = self.store.create("Fictional collection")
         self.id = self.library["id"]
         self.generation = self.store.generation(self.id)
-        (self.generation / "sources" / "sample").mkdir(parents=True, exist_ok=True)
-        (self.generation / "sources" / "sample" / "conversation.json").write_text('{"fictional": true}', "utf-8")
-        (self.generation / "media").mkdir(exist_ok=True)
-        (self.generation / "media" / "sample.png").write_bytes(b"fictional image bytes")
+        # Published folders are locked; this fixture adds files to them directly.
+        with protect.unlocked(self.generation / "sources", self.generation / "media"):
+            (self.generation / "sources" / "sample").mkdir(parents=True, exist_ok=True)
+            (self.generation / "sources" / "sample" / "conversation.json").write_text('{"fictional": true}', "utf-8")
+            (self.generation / "media").mkdir(exist_ok=True)
+            (self.generation / "media" / "sample.png").write_bytes(b"fictional image bytes")
+        with protect.unlocked(self.generation, self.generation / schema.MANIFEST):
+            integrity.write_manifest(self.generation)  # the files above belong to this generation; backups check it
         self.root = self.store.home / "libraries" / self.id
-        (self.root / "annotations").mkdir(exist_ok=True)
-        (self.root / "annotations" / "sample.json").write_text('{"goal": "Fictional goal"}', "utf-8")
+        with protect.unlocked(self.root):
+            (self.root / "annotations").mkdir(exist_ok=True)
+            (self.root / "annotations" / "sample.json").write_text('{"goal": "Fictional goal"}', "utf-8")
         self.backup = self.base / "backup.zip"
 
     def make_backup(self):
@@ -70,8 +76,9 @@ class BackupTests(unittest.TestCase):
 
     def test_only_active_generation_is_backed_up(self):
         stale = self.root / "generations" / "stale-fictional"
-        stale.mkdir()
-        (stale / "not-active.txt").write_text("Not the active snapshot")
+        with protect.unlocked(self.root / "generations"):
+            stale.mkdir()
+            (stale / "not-active.txt").write_text("Not the active snapshot")
         self.make_backup()
         with zipfile.ZipFile(self.backup) as archive:
             self.assertFalse(any("not-active" in name or "stale-fictional" in name for name in archive.namelist()))
@@ -163,12 +170,14 @@ class BackupTests(unittest.TestCase):
 
     def test_missing_referenced_media_rejected(self):
         import sqlite3
-        db = sqlite3.connect(self.generation / "archive.sqlite3")
-        try:
-            db.execute("INSERT INTO media VALUES (?,?,?,?,?)", ("fictional-missing", "media/missing.png", "image/png", "missing.png", 12))
-            db.commit()
-        finally:
-            db.close()
+        with protect.unlocked(self.generation, self.generation / "archive.sqlite3", self.generation / schema.MANIFEST):
+            db = sqlite3.connect(self.generation / "archive.sqlite3")
+            try:
+                db.execute("INSERT INTO media VALUES (?,?,?,?,?)", ("fictional-missing", "media/missing.png", "image/png", "missing.png", 12))
+                db.commit()
+            finally:
+                db.close()
+            integrity.write_manifest(self.generation)  # so the backup's own reference check is what refuses
         with self.assertRaisesRegex(ValueError, "referenced media"):
             self.make_backup()
         self.assertFalse(self.backup.exists())
@@ -199,7 +208,8 @@ class BackupTests(unittest.TestCase):
     def test_backup_refuses_source_symlink(self):
         path = self.generation / "sources" / "link"
         try:
-            path.symlink_to(self.base / "outside", target_is_directory=True)
+            with protect.unlocked(self.generation / "sources"):
+                path.symlink_to(self.base / "outside", target_is_directory=True)
         except OSError:
             self.skipTest("Symlinks unavailable on this platform")
         with self.assertRaises(ValueError):

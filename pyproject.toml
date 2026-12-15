@@ -31,4 +31,4 @@ agent-library = "agent_library.cli:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-agent_library = ["web/*", "web/vendor/*", "web/vendor/fonts/*"]
+agent_library = ["web/*", "web/vendor/*", "web/vendor/fonts/*", "web/vendor/icons/*"]

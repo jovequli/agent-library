@@ -17,7 +17,7 @@ import shutil
 import sqlite3
 
 from . import __version__, schema
-from .core import now, safe_relative, write_json
+from .core import now, remove_library_tree, safe_relative, write_json
 from .ingest import image_type, stable_id
 
 _REQUIRED = {
@@ -231,10 +231,11 @@ def migrate_legacy_archive(store, archive_root: Path, source_root: Path, name="C
     with closing(schema.readonly(database_source)) as original:
         _validate_legacy(original)
     library = store.create(name)
-    staging = store.stage(library["id"])
-    snapshot_db = staging / ".legacy-snapshot.sqlite"
+    staging = None
     try:
-        with store.locked(library["id"]):
+        with store.locked(library["id"]), store.writable(library["id"], "generations"):
+            staging = store.stage(library["id"])
+            snapshot_db = staging / ".legacy-snapshot.sqlite"
             original_stat = _stat(database_source)
             original_hash = _sha(database_source)
             with closing(schema.readonly(database_source)) as original, closing(sqlite3.connect(snapshot_db)) as copy:
@@ -469,8 +470,8 @@ def migrate_legacy_archive(store, archive_root: Path, source_root: Path, name="C
             update("complete", 100)
             return result
     except BaseException:
-        shutil.rmtree(store.root(library["id"]), ignore_errors=True)
+        remove_library_tree(store.root(library["id"]))
         raise
     finally:
-        if staging.exists():
+        if staging is not None and staging.exists():
             shutil.rmtree(staging, ignore_errors=True)

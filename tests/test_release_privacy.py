@@ -25,7 +25,7 @@ class ReleasePrivacyTests(unittest.TestCase):
         self.root = Path(self.temp.name)
 
     def test_approved_public_source_and_generated_metadata_are_allowed(self):
-        for path in ('README.md', 'src/agent_library/core.py', 'tests/test_fictional.py',
+        for path in ('README.md', 'src/agent_library/core.py', 'tests/test_fictional.py', 'tests/fixtures_fictional.py',
                      'docs/ARCHITECTURE.md', '.github/workflows/ci.yml'):
             self.assertIsNone(release.inspect_entry(path, b'Fictional public source', 'source'), path)
         for path in ('PKG-INFO', 'setup.cfg', 'src/agent_history_library.egg-info/SOURCES.txt'):
@@ -42,8 +42,15 @@ class ReleasePrivacyTests(unittest.TestCase):
                      'docs/migration_reports/report.md', 'agent_library/hidden.json',
                      'src/agent_library/web/vendor/unreviewed.min.js',
                      'src/agent_library/web/vendor/fonts/unreviewed.ttf',
+                     'src/agent_library/web/vendor/icons/unreviewed.svg',
                      'agent_history_library-0.1.0.dist-info/licenses/private/LICENSE'):
             self.assertIsNotNone(release.inspect_entry(path, b'not inspected as public source'), path)
+
+    def test_removed_logo_files_are_not_approved_release_paths(self):
+        for prefix, layout in (('src/agent_library/', 'source'), ('src/agent_library/', 'sdist'), ('agent_library/', 'wheel')):
+            self.assertTrue(release.approved_release_path(prefix + 'web/vendor/icons/codex.svg', layout), layout)
+            for key in ('claude', 'claudecode', 'anthropic', 'gemini', 'geminicli', 'antigravity'):  # lettermarks in the panel
+                self.assertFalse(release.approved_release_path(prefix + 'web/vendor/icons/' + key + '.svg', layout), (layout, key))
 
     def test_credentials_and_database_sidecars_cannot_hide_under_allowed_roots(self):
         for path in ('docs/.env', 'examples/.env.production', 'src/auth.json',

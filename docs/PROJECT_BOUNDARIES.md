@@ -3,7 +3,12 @@
 Agent Library is an independent local archive reader, not affiliated with or
 endorsed by Anthropic, OpenAI or another model provider. Provider names identify
 compatible sources and handoff destinations; they do not imply authorization.
-The project uses its own name and mark, without provider logos or client software.
+The project uses its own name and mark and bundles no client software. The panel
+shows provider logos (from LobeHub Icons, MIT) only to identify which tool a
+library or conversation came from; this does not imply affiliation with or
+endorsement by those providers. Some providers are shown with neutral
+lettermarks instead of logos. Each provider's brand guidelines must be checked
+before a public release.
 
 - Users choose local files they are authorized to import and decide whether to
   share a handoff. The application does not automatically submit archives to a

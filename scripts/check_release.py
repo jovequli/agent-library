@@ -31,7 +31,8 @@ WEB_FILES = {'index.html', 'app.js', 'i18n.js', 'markdown.js', 'style.css', 'the
 VENDOR_METADATA = {'VERSIONS.json', 'katex.VERSION.json', 'LICENSES.json'}
 VENDOR_LICENSES = {'markdown-it.LICENSE', 'dompurify.LICENSE', 'dompurify.LICENSE-MPL',
                    'highlight.LICENSE', 'katex.LICENSE', 'mdurl.LICENSE', 'uc.micro.LICENSE',
-                   'entities.LICENSE', 'linkify-it.LICENSE', 'punycode.js.LICENSE', 'katex-fonts.LICENSE-OFL'}
+                   'entities.LICENSE', 'linkify-it.LICENSE', 'punycode.js.LICENSE', 'katex-fonts.LICENSE-OFL',
+                   'lobe-icons.LICENSE'}
 VENDOR_RUNTIME = {'markdown-it.min.js', 'purify.min.js', 'highlight.min.js',
                   'highlight-github.min.css', 'katex.min.js', 'katex.min.css'}
 DIST_METADATA = {'METADATA', 'WHEEL', 'entry_points.txt', 'top_level.txt', 'RECORD', 'INSTALLER', 'REQUESTED'}
@@ -39,14 +40,16 @@ EGG_METADATA = {'PKG-INFO', 'SOURCES.txt', 'dependency_links.txt', 'entry_points
 # Approved fictional screenshot, reviewed independently of the user's library.
 APPROVED_MEDIA = {
     'docs/preview-zh-CN.jpg': 'd924323ec4c12d918fb8b5f6df1678532751cf97c46c8bbf526298dfe1187cc2',
-    'docs/screenshots/dark-mode-en.jpg': '4409e36dcfe48d34002ea779a4518ef4f876ee86e48b303362e5884106bbccff',
-    'docs/screenshots/dark-mode-zh-CN.jpg': '2b72ea7e32b869c50be857451369f88a909ba22bedccdaa5c41f72a04e2447e7',
-    'docs/screenshots/handoff-en.jpg': '2b6e7e5d097fb5d0a3c4cbe68a2418cf01bcc9c7624e4dfddcdfb0ee01e792d8',
-    'docs/screenshots/handoff-zh-CN.jpg': 'b9157e56ca2b880f028aa94335c2258ae42ba3b6fbe9ef257172c2f8f2243296',
-    'docs/screenshots/import-en.jpg': 'b6e0701208b08964b9ca3736d6456157d20f0590a901bc88a72c56b5f0d348a6',
-    'docs/screenshots/import-zh-CN.jpg': '37233c69b95a9418b6adcd2e3603288fa80bac08eeccd900de6b561f5f16d375',
-    'docs/screenshots/library-en.jpg': '7fac9ebd09304381364efde9e16b1e2b0fc39ed1fd64ac60b705ff703870f749',
-    'docs/screenshots/library-zh-CN.jpg': '62391b64df11943e89f22055a9171c5fcef10a7a926a3ed4a6efa15dcbfad3e4',
+    'docs/screenshots/conversation-en.jpg': '0abafa6c75dbce5c939b4ef206325d7c5520d64a4f280a7e1698b00e64ba3c83',
+    'docs/screenshots/conversation-zh-CN.jpg': '08574a2a57e7505b9c1e3edc84cc0c348fce80df22d0d5974000409df0171ab0',
+    'docs/screenshots/dark-mode-en.jpg': '3f89a3e3c2a7f1188b910f6a64e6bf695f6720ae1f9115a2cd02c61a0f589e46',
+    'docs/screenshots/dark-mode-zh-CN.jpg': '6b5a289d0cb2356c322cd40a480f4588a4c715e0c9492930614480bada82c788',
+    'docs/screenshots/handoff-en.jpg': 'ba38373c3d344d6e123af584674507c85a45abde9658feb87110bbeb9662778b',
+    'docs/screenshots/handoff-zh-CN.jpg': '69dfedad94a5c39c7eb881309baa9f03ac3bd36e8d0aaf812a61babe50a10c3a',
+    'docs/screenshots/import-en.jpg': '9dec6b1175f5f8d47c979f866e69b2d0054f958f1d6e9e7d57c71a69ca467057',
+    'docs/screenshots/import-zh-CN.jpg': '70d5999b23da825f9e8ca30570fc35d3779e9d7bc025757b9b15a32a4f57c18d',
+    'docs/screenshots/library-en.jpg': '2aa4764dc94426b52d9f05f4e0d359d1cb8057100b6997861484111a87952c39',
+    'docs/screenshots/library-zh-CN.jpg': '006a671c65db73e56276d7b7438e7668d6c3910f86274f8df489887a313494c0',
 }
 PERSONAL_PATH = re.compile(rb'/(?:Users|home)/[^/\s\"\'<>]+(?:/|(?=[\s\"\'<>]|$))|[A-Za-z]:\\{1,2}Users\\{1,2}[^\\\s\"\'<>]+(?:\\{1,2}|(?=[\s\"\'<>]|$))')
 SENSITIVE_MARKERS = (
@@ -84,6 +87,14 @@ def _approved_font(name):
         return False
 
 
+def _approved_icon(name):
+    try:
+        components = json.loads((ROOT / 'src/agent_library/web/vendor/VERSIONS.json').read_text(encoding='utf-8'))
+        return 'icons/' + name in {row['file'] for c in components for row in c['files']}
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
 def _package_path(parts):
     if len(parts) == 1:
         return parts[0].endswith('.py') and not parts[0].startswith('.')
@@ -95,6 +106,8 @@ def _package_path(parts):
         return False
     if len(parts) == 3:
         return parts[2] in VENDOR_METADATA | VENDOR_LICENSES | VENDOR_RUNTIME
+    if len(parts) == 4 and parts[2] == 'icons':
+        return parts[3].endswith('.svg') and _approved_icon(parts[3])
     return len(parts) == 4 and parts[2] == 'fonts' and _approved_font(parts[3])
 
 
@@ -109,6 +122,7 @@ def approved_release_path(name, layout='auto'):
     source |= len(parts) == 3 and parts[:2] == ('src', 'agent_library') and _package_path(parts[2:])
     source |= len(parts) > 3 and parts[:2] == ('src', 'agent_library') and _package_path(parts[2:])
     source |= len(parts) == 2 and parts[0] == 'tests' and parts[1].startswith('test_') and Path(parts[1]).suffix in {'.py', '.cjs'}
+    source |= len(parts) == 2 and parts[0] == 'tests' and parts[1].startswith('fixtures_') and Path(parts[1]).suffix == '.py'  # shared fictional fixtures
     source |= len(parts) == 2 and parts[0] == 'scripts' and (Path(parts[1]).suffix == '.py' or parts[1] in {'start.command', 'start.bat'})
     source |= len(parts) == 2 and parts[0] == 'examples' and Path(parts[1]).suffix in {'.py', '.md'}
     source |= len(parts) == 2 and parts[0] == 'docs' and (Path(parts[1]).suffix == '.md' or name in APPROVED_MEDIA)

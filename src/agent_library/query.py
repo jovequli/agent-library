@@ -5,6 +5,8 @@ import contextlib
 import json
 from urllib.parse import urlencode
 
+from . import agent_sources, icons
+
 VISIBLE_KINDS = {"text", "image", "history", "attachment"}
 VISIBLE = "role IN ('user','assistant') AND kind IN ('text','image','history','attachment')"
 
@@ -51,7 +53,7 @@ def sessions(store, library_id, *, q="", provider="", project="", kind="main", l
         values.append(kind or "main")
     with contextlib.closing(store.connect(library_id)) as db:
         projects = [row[0] for row in db.execute("SELECT DISTINCT project FROM sessions WHERE project!='' ORDER BY project")]
-        providers = [{"id": row[0], "name": {"claude": "Claude", "claude_code": "Claude Code", "cowork": "Cowork"}.get(row[0], row[0])} for row in db.execute("SELECT DISTINCT provider FROM sessions ORDER BY provider")]
+        providers = [{"id": row[0], "name": {"claude": "Claude", "claude_code": "Claude Code", "cowork": "Cowork", "codex": "Codex", **agent_sources.NAMES}.get(row[0], row[0]), "icon": icons.provider_icon(row[0])} for row in db.execute("SELECT DISTINCT provider FROM sessions ORDER BY provider")]
         if q:
             tokenizer = db.execute("SELECT value FROM archive_info WHERE key='search'").fetchone()
             if len(q) >= 3 and tokenizer and tokenizer[0] == "trigram":

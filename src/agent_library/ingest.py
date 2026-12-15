@@ -11,15 +11,20 @@ import stat
 import zipfile
 from pathlib import Path, PurePosixPath
 
-from . import __version__, schema
-from .core import LibraryStore, now, safe_relative, write_json
+from . import __version__, agent_sources, codex_source, importers, integrity, protect, schema
+from .core import LibraryStore, copy_generation, now, safe_relative, write_json
 
 MAX_FILES = 100_000
 MAX_FILE = 2 * 1024**3
 MAX_TOTAL = 20 * 1024**3
 SUFFIXES = {".json", ".jsonl", ".md", ".txt", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif"}
-EXCLUDE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "plugins", "cache", "caches", "debug", "telemetry", "statsig"}
-EXCLUDE_FILES = {".credentials.json", "credentials.json", "auth.json", "settings.json", "settings.local.json", "config.json", ".env"}
+AGENT_SUFFIXES = SUFFIXES | {".zstd"}  # allowlisted chat files only: DeepSeek Harness compresses its sessions
+# The homes of DeepSeek, Kimi, Gemini and Qwen are read only by their own adapters (agent_sources), and
+# agent tools' credential folders and files are never copied by the generic copy.
+EXCLUDE_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "plugins", "cache", "caches", "debug", "telemetry", "statsig",
+                "secrets", "credentials", "antigravity", "bridge-store", "remote-control", *agent_sources.HOMES.values()}
+EXCLUDE_FILES = {".credentials.json", "credentials.json", "auth.json", "settings.json", "settings.local.json", "config.json", ".env",
+                 "secrets.json", "oauth_creds.json", "google_accounts.json", "mcp-oauth-tokens.json", ".credentials.yaml", "token-store.json"}
 
 
 def _eligible(parts) -> bool:
@@ -58,7 +63,10 @@ def extract_zip(source: Path, destination: Path) -> None:
                 shutil.copyfileobj(src, dst, 1024 * 1024)
 
 
-def snapshot(source: Path, destination: Path) -> dict:
+def snapshot(source: Path, destination: Path, provider: str | None = None) -> dict:
+    """Copy the source's history files. For a provider of ``agent_sources`` only its allowlisted chat
+    files are copied, keeping their modification times; zstd-compressed ones are skipped (and counted)
+    when this Python cannot read them, so a later import on Python 3.14 or newer copies them."""
     destination.mkdir(parents=True, exist_ok=True)
     source = source.expanduser()
     if source.is_symlink():
@@ -66,12 +74,16 @@ def snapshot(source: Path, destination: Path) -> dict:
     source = source.resolve(strict=True)
     if source.is_dir() and destination.resolve().is_relative_to(source):
         raise ValueError("Select a conversation export directory, not a parent of the library data directory.")
-    skipped = 0
-    if source.is_file() and source.suffix.lower() == ".zip":
+    skipped, vanished, excluded, zstd_skipped = 0, 0, 0, 0
+    if source.is_file() and source.suffix.lower() == ".zip" and not provider:
         extract_zip(source, destination)
     else:
         files = []
-        if source.is_file():
+        if provider:
+            files = agent_sources.select(source, provider)
+            if len(files) > MAX_FILES:
+                raise ValueError("Source contains too many files.")
+        elif source.is_file():
             files = [(source, source.name)]
         else:
             for current, directories, names in os.walk(source, followlinks=False):
@@ -88,18 +100,33 @@ def snapshot(source: Path, destination: Path) -> dict:
                         raise ValueError("Source contains too many files.")
         total = 0
         for path, relative in files:
-            if path.suffix.lower() not in SUFFIXES or not _eligible(Path(relative).parts):
+            if provider and path.suffix.lower() == ".zstd" and importers._zstd is None:
+                zstd_skipped += 1
+                continue
+            if path.suffix.lower() not in (AGENT_SUFFIXES if provider else SUFFIXES) or not _eligible(Path(relative).parts):
+                if provider:  # an allowlisted chat file whose path holds a never-copy name (e.g. a project folder named cache)
+                    excluded += 1
+                    continue
                 raise ValueError("Select supported JSON, JSONL, ZIP or a history directory.")
-            size = path.stat().st_size
+            try:
+                info = path.stat()
+                size = info.st_size
+                if size > MAX_FILE or total + size > MAX_TOTAL:  # checked before anything is copied
+                    raise ValueError("Source exceeds import size limits.")
+                target = safe_relative(destination, relative)
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(path, target, follow_symlinks=False)
+            except FileNotFoundError:
+                if not provider:
+                    raise
+                vanished += 1  # a chat file that disappears after listing is skipped; the next import picks up the rest
+                continue
             total += size
-            if size > MAX_FILE or total > MAX_TOTAL:
-                raise ValueError("Source exceeds import size limits.")
-            target = safe_relative(destination, relative)
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(path, target, follow_symlinks=False)
             if target.is_symlink():
                 target.unlink()
                 raise ValueError("Source changed to a symlink during import.")
+            if provider:  # a parser may date records by the file's time
+                os.utime(target, ns=(info.st_atime_ns, info.st_mtime_ns))
     digest, count, size = hashlib.sha256(), 0, 0
     for path in sorted(destination.rglob("*")):
         if path.is_file():
@@ -112,7 +139,8 @@ def snapshot(source: Path, destination: Path) -> dict:
                     size += len(chunk)
             digest.update(fdigest.digest())
             count += 1
-    return {"sha256": digest.hexdigest(), "files": count, "bytes": size, "skipped": skipped}
+    return {"sha256": digest.hexdigest(), "files": count, "bytes": size, "skipped": skipped, "vanished": vanished, "excluded": excluded,
+            "zstd_skipped": zstd_skipped}
 
 
 def image_type(data: bytes) -> tuple[str, str] | None:
@@ -138,7 +166,21 @@ def stable_id(*parts: str) -> str:
 def merge_messages(old: list[dict], incoming: list[dict], stale: bool) -> tuple[list[dict], int]:
     """Union native blocks, retaining source order and expanded response snapshots."""
     existing = {m["native_id"]: m for m in old}
-    order = [m["native_id"] for m in old]
+    # The order is a doubly linked list of nodes (node 0 marks the end), so an insert costs O(1)
+    # instead of list.index() + list.insert(). A key's node is its first position, as index() finds.
+    keys = [None, *(m["native_id"] for m in old)]
+    after = [*range(1, len(keys)), 0]
+    before = [len(keys) - 1, *range(len(keys) - 1)]
+    node = {}
+    for position in range(1, len(keys)):
+        node.setdefault(keys[position], position)
+
+    def walk():
+        current = after[0]
+        while current:
+            yield current
+            current = after[current]
+
     retained = 0
     cursor = None
     for index, message in enumerate(incoming):
@@ -157,20 +199,27 @@ def merge_messages(old: list[dict], incoming: list[dict], stale: bool) -> tuple[
                     message["metadata_json"] = json.dumps(metadata, ensure_ascii=False)
                 existing[key] = message
         else:
+            # Find the node to insert before (0 = at the end).
             if cursor is not None:
-                position = order.index(cursor) + 1
+                place = after[node[cursor]]
             else:
                 following = next((m["native_id"] for m in incoming[index + 1:] if m["native_id"] in existing), None)
                 if following:
-                    position = order.index(following)
+                    place = node[following]
                 elif message["created_at"]:
-                    position = next((i for i, k in enumerate(order) if existing[k]["created_at"] and existing[k]["created_at"] > message["created_at"]), len(order))
+                    place = next((n for n in walk() if existing[keys[n]]["created_at"] and existing[keys[n]]["created_at"] > message["created_at"]), 0)
                 else:
-                    position = len(order)
-            order.insert(position, key)
+                    place = 0
+            new = len(keys)
+            keys.append(key)
+            after.append(place)
+            before.append(before[place])
+            after[before[place]] = new
+            before[place] = new
+            node[key] = new
             existing[key] = message
         cursor = key
-    result = [existing[k] for k in order]
+    result = [existing[keys[n]] for n in walk()]
     for ordinal, message in enumerate(result):
         message["ordinal"] = ordinal
     return result, retained
@@ -178,20 +227,67 @@ def merge_messages(old: list[dict], incoming: list[dict], stale: bool) -> tuple[
 
 def import_source(store: LibraryStore, library_id: str, path: Path | str, provider: str = "auto", dataset: str = "default", progress=None) -> dict:
     from .importers import parse_source
-    if provider not in {"auto", "claude", "claude_code", "cowork", "agent_library"}:
+    if provider not in {"auto", "claude", "claude_code", "cowork", "codex", "agent_library", *agent_sources.PROVIDERS}:
         raise ValueError("Unsupported source provider.")
     dataset = str(dataset or "default").strip()
     if not dataset or len(dataset) > 120:
         raise ValueError("Dataset label must contain 1 to 120 characters.")
+    # These tools' folders (a home, found by its name, or anything inside one) are read only by their own adapter,
+    # which copies only the allowlisted chat files: auto mode takes that adapter, and every other importer is refused
+    # (another tool's adapter too: the Kimi desktop app's runtime folder is laid out like a Kimi CLI home).
+    tool = agent_sources.home_provider(Path(path).expanduser())
+    if tool and provider not in ("auto", tool):
+        name = agent_sources.NAMES[tool]
+        raise ValueError(f"This is a {name} folder (or inside one); import the {agent_sources.HOMES[tool]} folder with the {name} option.")
+    agent = provider if provider in agent_sources.PROVIDERS else (tool if provider == "auto" else None)
+    codex_mode = not agent and (provider == "codex" or (provider == "auto" and codex_source.is_codex_source(Path(path).expanduser())))
     update = progress or (lambda phase, percent: None)
-    with store.locked(library_id):
+    with store.locked(library_id), store.writable(library_id, "generations"):  # library.json, CURRENT and notes stay locked
         active = store.generation(library_id)
+        flag = store.integrity_flag(library_id)
+        if flag is not None:
+            raise ValueError("Imports into this library are paused: a full integrity check" + (" on " + str(flag["time"]) if flag.get("time") else "")
+                             + " found files that differ from the integrity record. Run: agent-library verify " + library_id
+                             + " --full, then roll back, restore a backup or accept the current files (accept-integrity).")
+        check = integrity.verify_generation(active)
+        if not check["ok"]:
+            raise ValueError("Library integrity check failed. Run: agent-library verify " + library_id + " --full")
         staging = store.stage(library_id)
         try:
             update("snapshot", 5)
-            shutil.copytree(active, staging, dirs_exist_ok=True)
+            copy_generation(active, staging)
             incoming = staging / "sources" / ".incoming"
-            details = snapshot(Path(path), incoming)
+            codex_warnings, source_notices = [], []
+            if codex_mode:
+                manifest_path = staging / codex_source.MANIFEST
+                manifests = json.loads(manifest_path.read_text(encoding="utf-8")) if manifest_path.is_file() else {}
+                previous = manifests.get(dataset, {})
+                details, current = codex_source.snapshot_codex(Path(path), incoming, previous)
+                zstd_message = "Compressed Codex sessions need Python 3.14 or newer."
+                if details["zstd_skipped"]:
+                    codex_warnings.append({"code": "zstd_unsupported", "count": details["zstd_skipped"], "message": zstd_message})
+                if details["source_changed"]:
+                    codex_warnings.append({"code": "source_changed", "count": details["source_changed"],
+                                           "message": "Some Codex files moved or disappeared during import; they will be picked up next time."})
+                if not current:
+                    raise ValueError(zstd_message if details["zstd_skipped"] else "No supported conversations found in this source.")
+                if not details["copied"]:
+                    return {"sessions": 0, "messages": 0, "warnings": codex_warnings, "unchanged": True}
+            else:
+                details = snapshot(Path(path), incoming, agent)
+                if details["zstd_skipped"]:  # not a failed import: the files are copied by an import on Python 3.14 or newer
+                    source_notices.append({"code": "zstd_unsupported", "count": details["zstd_skipped"],
+                                           "message": f"Compressed {agent_sources.NAMES[agent]} sessions need Python 3.14 or newer."})
+                if agent and not details["files"]:
+                    if details["zstd_skipped"]:
+                        return {"sessions": 0, "messages": 0, "warnings": source_notices, "unchanged": True}
+                    if tool == agent and agent_sources.folder_provider(Path(path).expanduser()) != agent:
+                        # A folder or file inside the home, below the home and its conversation folder: name what to import.
+                        name = agent_sources.NAMES[agent]
+                        raise ValueError(f"This is inside a {name} folder; import the {agent_sources.HOMES[agent]} folder itself.")
+                    raise ValueError("No supported conversations found in this source.")
+                if agent:
+                    source_notices += agent_sources.notices(Path(path), agent)
             receipts = json.loads((staging / "imports.json").read_text(encoding="utf-8"))
             if any(r.get("sha256") == details["sha256"] and r.get("dataset") == dataset and r.get("requested_provider") == provider for r in receipts):
                 return {"sessions": 0, "messages": 0, "warnings": [], "unchanged": True}
@@ -204,13 +300,25 @@ def import_source(store: LibraryStore, library_id: str, path: Path | str, provid
             update("parse", 25)
             selected = Path(path).expanduser()
             parse_path = source_dir / selected.name if selected.is_file() and selected.suffix.lower() != ".zip" else source_dir
-            parsed = parse_source(parse_path, provider)
+            parsed = parse_source(parse_path, "codex" if codex_mode else (agent or provider), allow_empty=codex_mode)
             sessions = parsed.get("sessions", [])
+            if not sessions and codex_mode:
+                # Codex has only begun writing these files; nothing is published, so the next import retries them.
+                return {"sessions": 0, "messages": 0, "warnings": [*codex_warnings, {"code": "no_complete_sessions", "count": len(details["copied"])}], "unchanged": True}
             if not sessions:
                 raise ValueError("No supported conversations found in this source.")
             warnings = list(parsed.get("warnings", []))
+            if check["manifest"] == "missing":
+                warnings.append({"code": "manifest_missing", "message": "The active generation had no integrity manifest; a new one was written."})
             if details["skipped"]:
                 warnings.append({"code": "files_skipped", "count": details["skipped"], "message": "Unrelated files, credentials and symlinks were excluded."})
+            if details.get("vanished"):
+                warnings.append({"code": "source_changed", "count": details["vanished"], "message": "Some chat files disappeared during import; they will be picked up next time."})
+            if details.get("excluded"):
+                warnings.append({"code": "chat_files_excluded", "count": details["excluded"],
+                                 "message": "Some chat files were not copied because their path holds a name that is never copied (such as cache or debug)."})
+            warnings.extend(source_notices)
+            warnings.extend(codex_warnings)
             update("index", 55)
             db = sqlite3.connect(staging / "archive.sqlite3")
             db.row_factory = sqlite3.Row
@@ -234,11 +342,13 @@ def import_source(store: LibraryStore, library_id: str, path: Path | str, provid
                         continue
                     media_id = hashlib.sha256(data).hexdigest()
                     relative = "media/" + media_id + mime[1]
-                    (staging / relative).write_bytes(data)
+                    if not (staging / relative).exists():
+                        (staging / relative).write_bytes(data)
                     db.execute("INSERT OR REPLACE INTO media VALUES (?,?,?,?,?)", (media_id, relative, mime[0], Path(name).name, len(data)))
                     media_ids[str(key)] = media_id
                 inserted_messages = 0
-                for session in sessions:
+                reported = 55
+                for done, session in enumerate(sessions, 1):
                     native = str(session["id"])
                     actual_provider = str(session.get("provider", parsed.get("provider", "claude")))
                     ident = stable_id(dataset, actual_provider, native)
@@ -255,10 +365,14 @@ def import_source(store: LibraryStore, library_id: str, path: Path | str, provid
                         incoming_metadata["legacy_artifacts"] = {key: "sources/" + receipt_id + "/" + value
                             for key, value in incoming_metadata["legacy_artifacts"].items() if isinstance(value, str) and safe_relative(source_dir, value).is_file()}
                     metadata = {**incoming_metadata, **old_metadata} if stale else {**old_metadata, **incoming_metadata}
+                    created = old_session["created_at"] if stale else str(session.get("created_at") or "")
+                    if not stale and old_session and old_session["created_at"] and created:
+                        # A later file of a paginated thread must not move the thread's start.
+                        created = min(created, old_session["created_at"])
                     db.execute("DELETE FROM messages WHERE session_id=?", (ident,))
                     db.execute("INSERT OR REPLACE INTO sessions VALUES (?,?,?,?,?,?,?,?,?,?,?)", (
                         ident, native, dataset, actual_provider, old_session["title"] if stale else str(session.get("title") or "Untitled conversation"),
-                        old_session["project"] if stale else str(session.get("project") or ""), old_session["created_at"] if stale else str(session.get("created_at") or ""), max(str(session.get("updated_at") or ""), old_session["updated_at"] if old_session else ""),
+                        old_session["project"] if stale else str(session.get("project") or ""), created, max(str(session.get("updated_at") or ""), old_session["updated_at"] if old_session else ""),
                         old_session["kind"] if stale else str(session.get("kind") or "main"), parent, json.dumps(metadata, ensure_ascii=False)))
                     incoming_messages = []
                     seen_native = {}
@@ -292,15 +406,27 @@ def import_source(store: LibraryStore, library_id: str, path: Path | str, provid
                         db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)", tuple(message[k] for k in (
                             "id", "session_id", "ordinal", "native_id", "role", "kind", "text", "created_at", "source_path", "source_line", "parent_id", "media_json", "metadata_json")))
                     inserted_messages += len(merged)
+                    # Rise toward 89 as sessions are indexed; report whole-percent steps only.
+                    percent = 55 + 34 * done // len(sessions)
+                    if percent > reported:
+                        update("index", percent)
+                        reported = percent
                 schema.rebuild_search(db)
+                codex_report = {}
+                if codex_mode:
+                    referenced = {row["source_path"] for row in db.execute("SELECT DISTINCT source_path FROM messages WHERE source_path != ''")}
+                    manifests[dataset], superseded = codex_source.plan_manifest(previous, current, details["copied"], "sources/" + receipt_id)
+                    codex_report["superseded_removed"] = codex_source.remove_unreferenced(staging, superseded, referenced)
+                    write_json(manifest_path, manifests)
                 db.commit()
                 counts = {"total_sessions": db.execute("SELECT count(*) FROM sessions").fetchone()[0], "total_messages": db.execute("SELECT count(*) FROM messages").fetchone()[0]}
             finally:
                 db.close()
             report = {"sessions": len(sessions), "messages": inserted_messages, "warnings": warnings,
-                      "unchanged": False, "provider": parsed.get("provider"), **counts}
+                      "unchanged": False, "provider": parsed.get("provider"), **counts, **codex_report}
             receipts.append({"id": receipt_id, "dataset": dataset, "requested_provider": provider, "provider": parsed.get("provider"),
-                             "imported_at": now(), "parser_version": __version__, **details})
+                             "imported_at": now(), "parser_version": __version__,
+                             **{key: details[key] for key in ("sha256", "files", "bytes", "skipped")}, **codex_report})
             write_json(staging / "imports.json", receipts)
             write_json(staging / "report.json", report)
             update("validate", 90)
@@ -310,4 +436,6 @@ def import_source(store: LibraryStore, library_id: str, path: Path | str, provid
             return report
         finally:
             if staging.exists():
+                # Staged hard links share locked inodes; writable() locks the kept generations again.
+                protect.unlock_tree(staging)
                 shutil.rmtree(staging)
